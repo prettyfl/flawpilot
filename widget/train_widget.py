@@ -12,7 +12,7 @@ class TrainWidget(QtWidgets.QWidget):
 
     def setupUi(self):
         self.setObjectName("TrainWidget")
-        self.resize(800, 600)
+        self.resize(1280, 800)
 
         self.left_container = QtWidgets.QWidget()
         setting_layout = QtWidgets.QVBoxLayout(self.left_container)
@@ -26,6 +26,7 @@ class TrainWidget(QtWidgets.QWidget):
         self.model_label = QtWidgets.QLabel("模型选择:")
         self.cmbModelSelection = QtWidgets.QComboBox()
         self.cmbModelSelection.addItem("DeepLabV3Plus")
+        self.cmbModelSelection.addItem("Yolo11")
         self.model_selection_layout.addWidget(self.model_label)
         self.model_selection_layout.addWidget(self.cmbModelSelection)
         self.model_selection_layout.addStretch()
@@ -35,6 +36,7 @@ class TrainWidget(QtWidgets.QWidget):
         self.backbone_selection_layout = QtWidgets.QHBoxLayout()
         self.backbone_label = QtWidgets.QLabel("Backbone:")
         self.cmbBackboneSelection = QtWidgets.QComboBox()
+        self.cmbBackboneSelection.addItem("         ")
         self.cmbBackboneSelection.addItem("Mobilenet")
         self.cmbBackboneSelection.addItem("Xception")
         self.backbone_selection_layout.addWidget(self.backbone_label)
@@ -88,6 +90,26 @@ class TrainWidget(QtWidgets.QWidget):
         self.batch_size_layout.addStretch()
         self.layout_training.addLayout(self.batch_size_layout)
 
+        # 添加epochs输入框
+        self.epochs_layout = QtWidgets.QHBoxLayout()
+        self.epochs_label = QtWidgets.QLabel("Epochs:")
+        self.epochs_input = QtWidgets.QLineEdit()
+        self.epochs_input.setPlaceholderText("100")
+        self.epochs_layout.addWidget(self.epochs_label)
+        self.epochs_layout.addWidget(self.epochs_input)
+        self.epochs_layout.addStretch()
+        self.layout_training.addLayout(self.epochs_layout)
+
+        # 添加迭代次数输入框
+        self.iterations_layout = QtWidgets.QHBoxLayout()
+        self.iterations_label = QtWidgets.QLabel("迭代次数:")
+        self.iterations_input = QtWidgets.QLineEdit()
+        self.iterations_input.setPlaceholderText("100")
+        self.iterations_layout.addWidget(self.iterations_label)
+        self.iterations_layout.addWidget(self.iterations_input)
+        self.iterations_layout.addStretch()
+        self.layout_training.addLayout(self.iterations_layout)
+
         self.optimizer_layout = QtWidgets.QHBoxLayout()
         self.optimizer_label = QtWidgets.QLabel("优化器:")
         self.cmbOptimizerSelection = QtWidgets.QComboBox()
@@ -127,6 +149,7 @@ class TrainWidget(QtWidgets.QWidget):
         self.step_decay_rate_input.setPlaceholderText("0.1")
         self.lr_params_layout.addRow(self.step_decay_step_label, self.step_decay_step_input)
         self.lr_params_layout.addRow(self.step_decay_rate_label, self.step_decay_rate_input)
+        self.lr_schedule_layout.addStretch()
         self.layout_training.addLayout(self.lr_params_layout)
 
         self.save_interval_layout = QtWidgets.QHBoxLayout()
@@ -190,10 +213,66 @@ class TrainWidget(QtWidgets.QWidget):
         self.random_brightness_layout.addStretch()
         self.advanced_settings_layout.addLayout(self.random_brightness_layout)
 
+        # 随机对比度
+        self.random_contrast_layout = QtWidgets.QHBoxLayout()
+        self.random_contrast_label = QtWidgets.QLabel("随机对比度:")
+        self.random_contrast_yes = QtWidgets.QRadioButton("开")
+        self.random_contrast_no = QtWidgets.QRadioButton("关")
+        self.random_contrast_layout.addWidget(self.random_contrast_label)
+        self.random_contrast_layout.addWidget(self.random_contrast_yes)
+        self.random_contrast_layout.addWidget(self.random_contrast_no)
+        self.random_contrast_layout.addStretch()
+        self.advanced_settings_layout.addLayout(self.random_contrast_layout)
+
+        # 随机饱和度
+        self.random_saturation_layout = QtWidgets.QHBoxLayout()
+        self.random_saturation_label = QtWidgets.QLabel("随机饱和度:")
+        self.random_saturation_yes = QtWidgets.QRadioButton("开")
+        self.random_saturation_no = QtWidgets.QRadioButton("关")
+        self.random_saturation_layout.addWidget(self.random_saturation_label)
+        self.random_saturation_layout.addWidget(self.random_saturation_yes)
+        self.random_saturation_layout.addWidget(self.random_saturation_no)
+        self.random_saturation_layout.addStretch()
+        self.advanced_settings_layout.addLayout(self.random_saturation_layout)
+
+        # 镜像
+        self.random_mirror_layout = QtWidgets.QHBoxLayout()
+        self.random_mirror_label = QtWidgets.QLabel("镜像:")
+        self.random_mirror_yes = QtWidgets.QRadioButton("开")
+        self.random_mirror_no = QtWidgets.QRadioButton("关")
+        self.random_mirror_layout.addWidget(self.random_mirror_label)
+        self.random_mirror_layout.addWidget(self.random_mirror_yes)
+        self.random_mirror_layout.addWidget(self.random_mirror_no)
+        self.random_mirror_layout.addStretch()
+        self.advanced_settings_layout.addLayout(self.random_mirror_layout)
+
+        # 随机旋转
+        self.random_rotation_layout = QtWidgets.QHBoxLayout()
+        self.random_rotation_label = QtWidgets.QLabel("随机旋转:")
+        self.random_rotation_yes = QtWidgets.QRadioButton("开")
+        self.random_rotation_no = QtWidgets.QRadioButton("关")
+        self.random_rotation_layout.addWidget(self.random_rotation_label)
+        self.random_rotation_layout.addWidget(self.random_rotation_yes)
+        self.random_rotation_layout.addWidget(self.random_rotation_no)
+        self.random_rotation_layout.addStretch()
+        self.advanced_settings_layout.addLayout(self.random_rotation_layout)
+
         self.layout_optimization.addLayout(self.advanced_settings_layout)
 
         self.groupBox_train_setting = QtWidgets.QGroupBox("训练设置")
-        self.train_setting_layout = QtWidgets.QHBoxLayout(self.groupBox_train_setting)
+        self.train_setting_layout = QtWidgets.QVBoxLayout(self.groupBox_train_setting)
+
+        # 训练设备选择
+        self.device_selection_layout = QtWidgets.QHBoxLayout()
+        self.device_selection_label = QtWidgets.QLabel("训练设备:")
+        self.cmbDeviceSelection = QtWidgets.QComboBox()
+        self.cmbDeviceSelection.addItems(["本地CPU", "本地GPU", "云端CPU", "云端GPU"])
+        self.device_selection_layout.addWidget(self.device_selection_label)
+        self.device_selection_layout.addWidget(self.cmbDeviceSelection)
+        self.device_selection_layout.addStretch()
+        self.train_setting_layout.addLayout(self.device_selection_layout)
+
+        self.train_button_layout = QtWidgets.QHBoxLayout()
         self.start_train_button = QtWidgets.QPushButton('Train', self)
         self.start_train_button.clicked.connect(self.on_train_button_clicked)
         self.on_stop_button = QtWidgets.QPushButton('Stop', self)
@@ -211,28 +290,85 @@ class TrainWidget(QtWidgets.QWidget):
         setting_layout.addWidget(self.groupBox_train_setting)
         setting_layout.addStretch()
 
-        self.right_container = QtWidgets.QWidget()
-        self.charts_layout = QtWidgets.QVBoxLayout(self.right_container)
+        # 创建中间容器
+        self.middle_container = QtWidgets.QWidget()
+        self.middle_layout = QtWidgets.QVBoxLayout(self.middle_container)
 
-        self.train_fig = Figure(figsize=(4, 3), dpi=100)
-        ax1 = self.train_fig.add_subplot(111)
+        self.loss_fig = Figure(figsize=(4, 3), dpi=100)
+        ax1 = self.loss_fig.add_subplot(111)
         x = np.linspace(0, 10, 100)
         y = np.sin(x)
-        ax1.plot(x, y)
-        self.train_canvas = FigureCanvas(self.train_fig)
-        self.charts_layout.addWidget(self.train_canvas)
+        ax1.plot(x, y, color='y')
+        ax1.set_xlabel('Epoch')
+        ax1.set_ylabel('Loss')
+        ax1.set_title("LOSS")
+        self.loss_canvas = FigureCanvas(self.loss_fig)
+        self.middle_layout.addWidget(self.loss_canvas)
 
-        self.valid_fig = Figure(figsize=(4, 3), dpi=100)
-        ax2 = self.valid_fig.add_subplot(111)
+        self.F1_fig = Figure(figsize=(4, 3), dpi=100)
+        ax2 = self.F1_fig.add_subplot(111)
         y = np.cos(x)
-        ax2.plot(x, y)
-        self.valid_canvas = FigureCanvas(self.valid_fig)
-        self.charts_layout.addWidget(self.valid_canvas)
+        ax2.plot(x, y, color='b')
+        ax2.set_xlabel('Epoch')
+        ax2.set_ylabel('F1')
+        ax2.set_title('F1 Score')
+        self.F1_canvas = FigureCanvas(self.F1_fig)
+        self.middle_layout.addWidget(self.F1_canvas)
 
+        # 创建右侧容器
+        self.right_container = QtWidgets.QWidget()
+        self.data_layout = QtWidgets.QVBoxLayout(self.right_container)
+
+         # 训练状态
+        self.groupBox_status = QtWidgets.QGroupBox("训练状态")
+        self.layout_status = QtWidgets.QVBoxLayout(self.groupBox_status)
+
+        # 当前训练次数
+        self.epoch_display_layout = QtWidgets.QHBoxLayout()
+        self.epoch_display_label = QtWidgets.QLabel("Epoch:")
+        self.epoch_display_layout.addWidget(self.epoch_display_label)
+        self.epoch_display_layout.addStretch()
+        self.layout_status.addLayout(self.epoch_display_layout)
+
+        # 当前迭代次数
+        self.data_display_layout = QtWidgets.QHBoxLayout()
+        self.data_display_label = QtWidgets.QLabel("迭代:")
+        self.data_display_layout.addWidget(self.data_display_label)
+        self.data_display_layout.addStretch()
+        self.layout_status.addLayout(self.data_display_layout)
+
+        # 学习速率
+        self.learning_rate_display_layout = QtWidgets.QHBoxLayout()
+        self.learning_rate_display_label = QtWidgets.QLabel("学习速率:")
+        self.learning_rate_display_layout.addWidget(self.learning_rate_display_label)
+        self.learning_rate_display_layout.addStretch()
+        self.layout_status.addLayout(self.learning_rate_display_layout)
+
+        # 损失
+        self.loss_display_layout = QtWidgets.QHBoxLayout()
+        self.loss_display_label = QtWidgets.QLabel("损失:")
+        self.loss_display_layout.addWidget(self.loss_display_label)
+        self.loss_display_layout.addStretch()
+        self.layout_status.addLayout(self.loss_display_layout)
+
+        # 已用时间显示
+        self.time_display_layout = QtWidgets.QHBoxLayout()
+        self.time_display_label = QtWidgets.QLabel("已用时间:")
+        self.time_display_layout.addWidget(self.time_display_label)
+        self.time_display_layout.addStretch()
+        self.layout_status.addLayout(self.time_display_layout)
+
+        # 将各个组添加到右侧容器的布局中
+        self.data_layout.addWidget(self.groupBox_status)
+
+        # 添加弹性空间
+        self.data_layout.addStretch()
+        
         self.splitter = QtWidgets.QSplitter(Qt.Horizontal)
         self.splitter.addWidget(self.left_container)
+        self.splitter.addWidget(self.middle_container)
         self.splitter.addWidget(self.right_container)
-        self.splitter.setSizes([250, 1000])
+        self.splitter.setSizes([250, 1000,250])
 
         self.main_layout = QtWidgets.QVBoxLayout(self)
         self.main_layout.addWidget(self.splitter)
