@@ -1,14 +1,32 @@
+import sys
+import os
 from PyQt5 import QtCore, QtGui, QtWidgets
 import PyQt5.QtWidgets
 from PyQt5.QtCore import Qt
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 import numpy as np
+from PyQt5.QtWidgets import QFileDialog, QMessageBox
+
+# 获取项目根目录
+project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+sys.path.insert(0, project_root)
+
+from config.train_manager import TrainManager
 
 class TrainWidget(QtWidgets.QWidget):
     def __init__(self):
         super().__init__()
+        self.train_manager = TrainManager()
         self.setupUi()
+        self.connectSignals()
+        
+        # 使用 getattr 来安全地获取 total_images 属性，如果不存在则使用默认值
+        self.total_images = getattr(self.train_manager, 'total_images', 1000)
+        
+        self.using_mock_data = self.total_images == 1000  # 假设1000是默认值
+        if self.using_mock_data:
+            QMessageBox.information(self, "使用模拟数据", "未找到实际数据集，将使用模拟数据进行训练。")
 
     def setupUi(self):
         self.setObjectName("TrainWidget")
@@ -25,10 +43,12 @@ class TrainWidget(QtWidgets.QWidget):
         self.model_selection_layout = QtWidgets.QHBoxLayout()
         self.model_label = QtWidgets.QLabel("模型选择:")
         self.cmbModelSelection = QtWidgets.QComboBox()
-        self.cmbModelSelection.addItem("DeepLabV3Plus")
-        self.cmbModelSelection.addItem("Yolo11")
+        self.cmbModelSelection.addItem("YOLOv8")
+        self.cmbModelSelection.addItem("CustomYOLO")
         self.model_selection_layout.addWidget(self.model_label)
         self.model_selection_layout.addWidget(self.cmbModelSelection)
+        self.import_model_button = QtWidgets.QPushButton("导入自定义模型")
+        self.model_selection_layout.addWidget(self.import_model_button)
         self.model_selection_layout.addStretch()
         self.layout_params.addLayout(self.model_selection_layout)
 
@@ -162,7 +182,7 @@ class TrainWidget(QtWidgets.QWidget):
         self.layout_training.addLayout(self.save_interval_layout)
 
         self.warmup_start_layout = QtWidgets.QHBoxLayout()
-        self.warmup_start_label = QtWidgets.QLabel("Warm up 初始:")
+        self.warmup_start_label = QtWidgets.QLabel("Warm up 始:")
         self.warmup_start_input = QtWidgets.QDoubleSpinBox()
         self.warmup_start_input.setDecimals(3)
         self.warmup_start_input.setRange(0.0, 1.0)
@@ -213,7 +233,7 @@ class TrainWidget(QtWidgets.QWidget):
         self.random_brightness_layout.addStretch()
         self.advanced_settings_layout.addLayout(self.random_brightness_layout)
 
-        # 随机对比度
+        # 随机比度
         self.random_contrast_layout = QtWidgets.QHBoxLayout()
         self.random_contrast_label = QtWidgets.QLabel("随机对比度:")
         self.random_contrast_yes = QtWidgets.QRadioButton("开")
@@ -344,21 +364,21 @@ class TrainWidget(QtWidgets.QWidget):
         self.learning_rate_display_layout.addStretch()
         self.layout_status.addLayout(self.learning_rate_display_layout)
 
-        # 损失
+        # 失
         self.loss_display_layout = QtWidgets.QHBoxLayout()
         self.loss_display_label = QtWidgets.QLabel("损失:")
         self.loss_display_layout.addWidget(self.loss_display_label)
         self.loss_display_layout.addStretch()
         self.layout_status.addLayout(self.loss_display_layout)
 
-        # 已用时间显示
+        # 已用时显示
         self.time_display_layout = QtWidgets.QHBoxLayout()
         self.time_display_label = QtWidgets.QLabel("已用时间:")
         self.time_display_layout.addWidget(self.time_display_label)
         self.time_display_layout.addStretch()
         self.layout_status.addLayout(self.time_display_layout)
 
-        # 将各个组添加到右侧容器的布局中
+        # 将各个组添加到右容器的布局中
         self.data_layout.addWidget(self.groupBox_status)
 
         # 添加弹性空间
@@ -372,6 +392,10 @@ class TrainWidget(QtWidgets.QWidget):
 
         self.main_layout = QtWidgets.QVBoxLayout(self)
         self.main_layout.addWidget(self.splitter)
+
+        # 修改批量大小和迭代次数的输入框
+        self.batch_size_input.textChanged.connect(self.updateIterations)
+        self.iterations_input.textChanged.connect(self.updateBatchSize)
 
     def on_aspect_ratio_changed(self, state):
         if state == Qt.Checked:
@@ -387,6 +411,217 @@ class TrainWidget(QtWidgets.QWidget):
 
     def on_resume_button_clicked(self):
         QtWidgets.QMessageBox.information(self, "Training Started", "Training process has been resume.")
+
+    def connectSignals(self):
+        # 连接UI控件到TrainManager的方法
+        self.cmbModelSelection.currentIndexChanged.connect(self.updateModelConfig)
+        self.cmbBackboneSelection.currentIndexChanged.connect(self.updateModelConfig)
+        self.checkbox_aspect_ratio.stateChanged.connect(self.updateImageSettings)
+        self.input_channel.textChanged.connect(self.updateImageSettings)
+        self.input_width.textChanged.connect(self.updateImageSettings)
+        self.input_height.textChanged.connect(self.updateImageSettings)
+        self.batch_size_input.textChanged.connect(self.updateOptimizationSettings)
+        self.epochs_input.textChanged.connect(self.updateOptimizationSettings)
+        self.learning_rate_input.textChanged.connect(self.updateOptimizationSettings)
+        self.cmbOptimizerSelection.currentIndexChanged.connect(self.updateOptimizationSettings)
+        self.data_augmentation_checkbox.stateChanged.connect(self.updateAugmentationSettings)
+        self.cmbDeviceSelection.currentIndexChanged.connect(self.updateTrainingSettings)
+        self.start_train_button.clicked.connect(self.train_manager.start_training)
+        self.on_stop_button.clicked.connect(self.train_manager.stop_training)
+        self.on_resume_button.clicked.connect(self.train_manager.resume_training)
+
+        # 连接TrainManager的信号到UI更新方法
+        self.train_manager.model_changed.connect(self.updateModelUI)
+        self.train_manager.image_settings_changed.connect(self.updateImageSettingsUI)
+        self.train_manager.optimization_settings_changed.connect(self.updateOptimizationSettingsUI)
+        self.train_manager.augmentation_settings_changed.connect(self.updateAugmentationSettingsUI)
+        self.train_manager.training_status_updated.connect(self.updateTrainingStatusUI)
+
+        # 添加这一行来连接导入自定义模型钮的点击事件
+        self.import_model_button.clicked.connect(self.importCustomModel)
+        self.cmbModelSelection.currentTextChanged.connect(self.onModelSelectionChanged)
+
+    def updateModelConfig(self):
+        model = self.cmbModelSelection.currentText()
+        backbone = self.cmbBackboneSelection.currentText()
+        self.train_manager.update_model_config(model, backbone)
+        
+        # 根据选择的模型显示或隐藏backbone选择
+        if model in ['DeepLabV3Plus', 'Yolo11']:
+            self.cmbBackboneSelection.setVisible(True)
+            self.backbone_label.setVisible(True)
+        else:
+            self.cmbBackboneSelection.setVisible(False)
+            self.backbone_label.setVisible(False)
+
+    def updateImageSettings(self):
+        width = int(self.input_width.text()) if self.input_width.text() else 0
+        height = int(self.input_height.text()) if self.input_height.text() else 0
+        channels = int(self.input_channel.text()) if self.input_channel.text() else 0
+        aspect_ratio_locked = self.checkbox_aspect_ratio.isChecked()
+        self.train_manager.update_image_settings(width, height, channels, aspect_ratio_locked)
+
+    def updateOptimizationSettings(self):
+        try:
+            batch_size = self.batch_size_input.text()
+            iterations = self.iterations_input.text()
+            epochs = self.epochs_input.text()
+            learning_rate = self.learning_rate_input.text()
+            optimizer = self.cmbOptimizerSelection.currentText()
+            lr_schedule = self.cmbLRScheduleSelection.currentText()
+            
+            self.train_manager.update_optimization_settings(
+                batch_size, iterations, epochs, learning_rate, optimizer, lr_schedule
+            )
+        except Exception as e:
+            QMessageBox.warning(self, "Error", f"Failed to update optimization settings: {str(e)}")
+
+    def updateAugmentationSettings(self):
+        flip = self.random_flip_yes.isChecked()
+        brightness = self.random_brightness_yes.isChecked()
+        contrast = self.random_contrast_yes.isChecked()
+        saturation = self.random_saturation_yes.isChecked()
+        mirror = self.random_mirror_yes.isChecked()
+        rotation = self.random_rotation_yes.isChecked()
+        self.train_manager.update_augmentation_settings(flip, brightness, contrast, saturation, mirror, rotation)
+
+    def updateTrainingSettings(self):
+        device = self.cmbDeviceSelection.currentText()
+        self.train_manager.update_training_settings(device)
+
+    def updateModelUI(self, model_name):
+        # 更新UI以反映模型变化
+        pass
+
+    def updateImageSettingsUI(self, settings):
+        # 更新UI以反映图像设置变化
+        pass
+
+    def updateOptimizationSettingsUI(self, settings):
+        # 更新UI以反映优化设置变化
+        pass
+
+    def updateAugmentationSettingsUI(self, settings):
+        # 更新UI以映数据增强设置变化
+        pass
+
+    def updateTrainingStatusUI(self, status):
+        # 更新UI以反映训练状态
+        self.epoch_display_label.setText(f"Epoch: {status['epoch']}")
+        self.loss_display_label.setText(f"Loss: {status['loss']:.4f}")
+        
+        # 更新图表
+        fig = self.train_manager.plot_training_progress()
+        self.loss_canvas.figure = fig
+        self.loss_canvas.draw()
+
+    def importCustomModel(self):
+        if not self.show_import_guide():
+            return
+
+        try:
+            model_dir = QFileDialog.getExistingDirectory(self, "选择自定义 YOLO 模型目录")
+            if model_dir:
+                success, message = self.train_manager.import_custom_model(model_dir)
+                if success:
+                    self.train_manager.custom_model_dir = model_dir
+                    self.cmbModelSelection.addItem("CustomYOLO")
+                    self.cmbModelSelection.setCurrentText("CustomYOLO")
+                    QMessageBox.information(self, "导入成功", message)
+                else:
+                    QMessageBox.warning(self, "导入失败", message)
+            else:
+                print("No directory selected.")
+        except Exception as e:
+            QMessageBox.critical(self, "错误", f"导入模型时发生错误：{str(e)}")
+
+    def show_custom_model_params(self):
+        # 创建一个对话框来输入自定义模型参数
+        dialog = QtWidgets.QDialog(self)
+        dialog.setWindowTitle("自定义模型参数")
+        layout = QtWidgets.QVBoxLayout()
+
+        # 添加参数输入框（这里以一个简单的例子为示范）
+        param1_layout = QtWidgets.QHBoxLayout()
+        param1_label = QtWidgets.QLabel("参数1:")
+        param1_input = QtWidgets.QLineEdit()
+        param1_layout.addWidget(param1_label)
+        param1_layout.addWidget(param1_input)
+        layout.addLayout(param1_layout)
+
+        # 添加确定和取消按钮
+        button_box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        button_box.accepted.connect(dialog.accept)
+        button_box.rejected.connect(dialog.reject)
+        layout.addWidget(button_box)
+
+        dialog.setLayout(layout)
+
+        if dialog.exec_() == QtWidgets.QDialog.Accepted:
+            # 获取参数值并更新到 TrainManager
+            param1 = param1_input.text()
+            self.train_manager.update_custom_model_params(param1=param1)
+
+    def show_import_guide(self):
+        guide_text = """
+        导入自定义 YOLO 模型需要满足以下要求：
+
+        1. 选择包含模型代码的根目录。
+        2. 目录结构应与 YOLOv8 相同，特别是：
+           - 必须包含 'models' 目录
+           - 'models' 目录中必须有 'yolo.py' 文件
+        3. 'yolo.py' 文件中必须定义一个继承自 YOLOv8 自定义 YOLO 类。
+        4. 自定义 YOLO 类应保持与原始 YOLOv8 相同的接口。
+
+        目录结构示例：
+        selected_directory/
+        ├── models/
+        │   ├── yolo.py (包含自定义 YOLO 类)
+        │   └── ... (其他相关文件)
+        ├── utils/
+        └── ... (其他 YOLOv8 相关目录和文件)
+
+        是否继续导入模型？
+        """
+        reply = QMessageBox.question(self, '导入指南', guide_text, 
+                                     QMessageBox.Yes | QMessageBox.No, 
+                                     QMessageBox.No)
+        return reply == QMessageBox.Yes
+
+    def onModelSelectionChanged(self, model_name):
+        if model_name == "CustomYOLO":
+            self.import_model_button.setEnabled(True)
+        else:
+            self.import_model_button.setEnabled(False)
+        self.train_manager.update_model_config(model_name, self.cmbBackboneSelection.currentText())
+
+    def updateIterations(self):
+        try:
+            if self.batch_size_input.text():
+                batch_size = int(self.batch_size_input.text())
+                if batch_size <= 0:
+                    raise ValueError("Batch size must be positive")
+                iterations = max(1, self.total_images // batch_size)
+                self.iterations_input.blockSignals(True)
+                self.iterations_input.setText(str(iterations))
+                self.iterations_input.blockSignals(False)
+        except ValueError as e:
+            QMessageBox.warning(self, "Invalid Input", str(e))
+            self.batch_size_input.setText("")
+
+    def updateBatchSize(self):
+        try:
+            if self.iterations_input.text():
+                iterations = int(self.iterations_input.text())
+                if iterations <= 0:
+                    raise ValueError("Iterations must be positive")
+                batch_size = max(1, self.total_images // iterations)
+                self.batch_size_input.blockSignals(True)
+                self.batch_size_input.setText(str(batch_size))
+                self.batch_size_input.blockSignals(False)
+        except ValueError as e:
+            QMessageBox.warning(self, "Invalid Input", str(e))
+            self.iterations_input.setText("")
 
 if __name__ == "__main__":
     import sys

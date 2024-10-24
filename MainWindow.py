@@ -18,7 +18,7 @@ from widget.help_widget import HelpWidget
 
 # import qdarktheme  #  py3.10以上版本不可用
 from qdarkstyle import load_stylesheet_pyqt5
-from qt_material import apply_stylesheet
+#from qt_material import apply_stylesheet
 
 RESOURCE_DIR = "D:/WorkSpace/FlawPilot/resource/"
 
