@@ -8,16 +8,19 @@ from matplotlib.figure import Figure
 import numpy as np
 from PyQt5.QtWidgets import QFileDialog, QMessageBox
 
+
 # 获取项目根目录
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, project_root)
 
 from config.train_manager import TrainManager
+from data_aug_manager import DataAugManager
 
 class TrainWidget(QtWidgets.QWidget):
     def __init__(self):
         super().__init__()
         self.train_manager = TrainManager()
+        self.data_aug_manager = DataAugManager()
         self.setupUi()
         self.connectSignals()
         
@@ -213,69 +216,28 @@ class TrainWidget(QtWidgets.QWidget):
         self.layout_optimization.addLayout(self.data_augmentation_layout)
 
         self.advanced_settings_layout = QtWidgets.QVBoxLayout()
-        self.random_flip_layout = QtWidgets.QHBoxLayout()
-        self.random_flip_label = QtWidgets.QLabel("随机水平翻转:")
-        self.random_flip_yes = QtWidgets.QRadioButton("开")
-        self.random_flip_no = QtWidgets.QRadioButton("关")
-        self.random_flip_layout.addWidget(self.random_flip_label)
-        self.random_flip_layout.addWidget(self.random_flip_yes)
-        self.random_flip_layout.addWidget(self.random_flip_no)
-        self.random_flip_layout.addStretch()
-        self.advanced_settings_layout.addLayout(self.random_flip_layout)
+        
+        # 创建一个字典来存储所有的数据增强选项
+        self.aug_options = {
+            'random_flip': ('随机水平翻转', QtWidgets.QCheckBox("开启")),
+            'random_brightness': ('随机亮度', QtWidgets.QCheckBox("开启")),
+            'random_contrast': ('随机对比度', QtWidgets.QCheckBox("开启")),
+            'random_saturation': ('随机饱和度', QtWidgets.QCheckBox("开启")),
+            'mirror': ('镜像', QtWidgets.QCheckBox("开启")),
+            'random_rotation': ('随机旋转', QtWidgets.QCheckBox("开启"))
+        }
 
-        self.random_brightness_layout = QtWidgets.QHBoxLayout()
-        self.random_brightness_label = QtWidgets.QLabel("随机亮度:")
-        self.random_brightness_yes = QtWidgets.QRadioButton("开")
-        self.random_brightness_no = QtWidgets.QRadioButton("关")
-        self.random_brightness_layout.addWidget(self.random_brightness_label)
-        self.random_brightness_layout.addWidget(self.random_brightness_yes)
-        self.random_brightness_layout.addWidget(self.random_brightness_no)
-        self.random_brightness_layout.addStretch()
-        self.advanced_settings_layout.addLayout(self.random_brightness_layout)
+        # 为每个选项创建布局并添加到advanced_settings_layout
+        for option, (label, checkbox) in self.aug_options.items():
+            option_layout = QtWidgets.QHBoxLayout()
+            option_label = QtWidgets.QLabel(label)
+            option_layout.addWidget(option_label)
+            option_layout.addWidget(checkbox)
+            option_layout.addStretch()
+            self.advanced_settings_layout.addLayout(option_layout)
 
-        # 随机比度
-        self.random_contrast_layout = QtWidgets.QHBoxLayout()
-        self.random_contrast_label = QtWidgets.QLabel("随机对比度:")
-        self.random_contrast_yes = QtWidgets.QRadioButton("开")
-        self.random_contrast_no = QtWidgets.QRadioButton("关")
-        self.random_contrast_layout.addWidget(self.random_contrast_label)
-        self.random_contrast_layout.addWidget(self.random_contrast_yes)
-        self.random_contrast_layout.addWidget(self.random_contrast_no)
-        self.random_contrast_layout.addStretch()
-        self.advanced_settings_layout.addLayout(self.random_contrast_layout)
-
-        # 随机饱和度
-        self.random_saturation_layout = QtWidgets.QHBoxLayout()
-        self.random_saturation_label = QtWidgets.QLabel("随机饱和度:")
-        self.random_saturation_yes = QtWidgets.QRadioButton("开")
-        self.random_saturation_no = QtWidgets.QRadioButton("关")
-        self.random_saturation_layout.addWidget(self.random_saturation_label)
-        self.random_saturation_layout.addWidget(self.random_saturation_yes)
-        self.random_saturation_layout.addWidget(self.random_saturation_no)
-        self.random_saturation_layout.addStretch()
-        self.advanced_settings_layout.addLayout(self.random_saturation_layout)
-
-        # 镜像
-        self.random_mirror_layout = QtWidgets.QHBoxLayout()
-        self.random_mirror_label = QtWidgets.QLabel("镜像:")
-        self.random_mirror_yes = QtWidgets.QRadioButton("开")
-        self.random_mirror_no = QtWidgets.QRadioButton("关")
-        self.random_mirror_layout.addWidget(self.random_mirror_label)
-        self.random_mirror_layout.addWidget(self.random_mirror_yes)
-        self.random_mirror_layout.addWidget(self.random_mirror_no)
-        self.random_mirror_layout.addStretch()
-        self.advanced_settings_layout.addLayout(self.random_mirror_layout)
-
-        # 随机旋转
-        self.random_rotation_layout = QtWidgets.QHBoxLayout()
-        self.random_rotation_label = QtWidgets.QLabel("随机旋转:")
-        self.random_rotation_yes = QtWidgets.QRadioButton("开")
-        self.random_rotation_no = QtWidgets.QRadioButton("关")
-        self.random_rotation_layout.addWidget(self.random_rotation_label)
-        self.random_rotation_layout.addWidget(self.random_rotation_yes)
-        self.random_rotation_layout.addWidget(self.random_rotation_no)
-        self.random_rotation_layout.addStretch()
-        self.advanced_settings_layout.addLayout(self.random_rotation_layout)
+            # 设置默认状态为未选中
+            checkbox.setChecked(False)
 
         self.layout_optimization.addLayout(self.advanced_settings_layout)
 
@@ -424,7 +386,7 @@ class TrainWidget(QtWidgets.QWidget):
         self.epochs_input.textChanged.connect(self.updateOptimizationSettings)
         self.learning_rate_input.textChanged.connect(self.updateOptimizationSettings)
         self.cmbOptimizerSelection.currentIndexChanged.connect(self.updateOptimizationSettings)
-        self.data_augmentation_checkbox.stateChanged.connect(self.updateAugmentationSettings)
+        self.data_augmentation_checkbox.stateChanged.connect(self.onDataAugmentationChanged)
         self.cmbDeviceSelection.currentIndexChanged.connect(self.updateTrainingSettings)
         self.start_train_button.clicked.connect(self.train_manager.start_training)
         self.on_stop_button.clicked.connect(self.train_manager.stop_training)
@@ -440,6 +402,14 @@ class TrainWidget(QtWidgets.QWidget):
         # 添加这一行来连接导入自定义模型钮的点击事件
         self.import_model_button.clicked.connect(self.importCustomModel)
         self.cmbModelSelection.currentTextChanged.connect(self.onModelSelectionChanged)
+
+        # 连接数据增强的信号
+        self.data_augmentation_checkbox.stateChanged.connect(self.onDataAugmentationChanged)
+        for option, (_, checkbox) in self.aug_options.items():
+            checkbox.stateChanged.connect(lambda state, opt=option: self.onAugOptionChanged(opt, state))
+
+        # 连接DataAugManager的信号
+        self.data_aug_manager.augmentation_settings_changed.connect(self.updateAugmentationUI)
 
     def updateModelConfig(self):
         model = self.cmbModelSelection.currentText()
@@ -463,16 +433,17 @@ class TrainWidget(QtWidgets.QWidget):
 
     def updateOptimizationSettings(self):
         try:
-            batch_size = self.batch_size_input.text()
-            iterations = self.iterations_input.text()
-            epochs = self.epochs_input.text()
-            learning_rate = self.learning_rate_input.text()
-            optimizer = self.cmbOptimizerSelection.currentText()
-            lr_schedule = self.cmbLRScheduleSelection.currentText()
+            settings = {
+                'batch_size': self.batch_size_input.text(),
+                'iterations': self.iterations_input.text(),
+                'epochs': self.epochs_input.text(),
+                'learning_rate': self.learning_rate_input.text(),
+                'optimizer': self.cmbOptimizerSelection.currentText(),
+                'lr_schedule': self.cmbLRScheduleSelection.currentText()
+            }
             
-            self.train_manager.update_optimization_settings(
-                batch_size, iterations, epochs, learning_rate, optimizer, lr_schedule
-            )
+            # 只传递设置字典给update_optimization_settings方法
+            self.train_manager.update_optimization_settings(settings)
         except Exception as e:
             QMessageBox.warning(self, "Error", f"Failed to update optimization settings: {str(e)}")
 
@@ -622,6 +593,20 @@ class TrainWidget(QtWidgets.QWidget):
         except ValueError as e:
             QMessageBox.warning(self, "Invalid Input", str(e))
             self.iterations_input.setText("")
+
+    def onDataAugmentationChanged(self, state):
+        enabled = state == QtCore.Qt.Checked
+        self.data_aug_manager.update_settings('enabled', enabled)
+        for _, checkbox in self.aug_options.values():
+            checkbox.setEnabled(enabled)
+
+    def onAugOptionChanged(self, option, state):
+        self.data_aug_manager.update_settings(option, state == QtCore.Qt.Checked)
+
+    def updateAugmentationUI(self, settings):
+        self.data_augmentation_checkbox.setChecked(settings['enabled'])
+        for option, (_, checkbox) in self.aug_options.items():
+            checkbox.setChecked(settings[option])
 
 if __name__ == "__main__":
     import sys

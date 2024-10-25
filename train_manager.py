@@ -12,6 +12,7 @@ import os
 import sys
 from ultralytics.data import build_dataloader, build_dataset
 from optimization_manager import OptimizationManager
+from data_aug_manager import DataAugManager
 
 class TrainManager(QObject):
     # 定义信号
@@ -37,6 +38,7 @@ class TrainManager(QObject):
         self.custom_model_params = {}
         self.optimization_manager = OptimizationManager()
         self.total_images = self._get_total_images()  # 使用下划线前缀表示这是一个内部方法
+        self.data_aug_manager = DataAugManager()
 
     def _get_total_images(self):
         try:
@@ -66,12 +68,14 @@ class TrainManager(QObject):
         }
         self.image_settings_changed.emit(self.image_settings)
 
-    def update_optimization_settings(self, batch_size, iterations, epochs, learning_rate, optimizer, lr_schedule, **kwargs):
+    def update_optimization_settings(self, settings):
         try:
-            batch_size = int(batch_size) if batch_size else 0
-            iterations = int(iterations) if iterations else 0
-            epochs = int(epochs) if epochs else 0
-            learning_rate = float(learning_rate) if learning_rate else 0.0
+            batch_size = int(settings.get('batch_size', 0))
+            iterations = int(settings.get('iterations', 0))
+            epochs = int(settings.get('epochs', 0))
+            learning_rate = float(settings.get('learning_rate', 0.0))
+            optimizer = settings.get('optimizer', '')
+            lr_schedule = settings.get('lr_schedule', '')
 
             if batch_size < 0 or iterations < 0 or epochs < 0 or learning_rate < 0:
                 return  # 不做任何操作，等待有效输入
@@ -85,7 +89,12 @@ class TrainManager(QObject):
                 iterations = max(1, self.total_images // batch_size)
             
             self.optimization_manager.update_settings(
-                batch_size, iterations, epochs, learning_rate, optimizer, lr_schedule, **kwargs
+                batch_size=batch_size,
+                iterations=iterations,
+                epochs=epochs,
+                learning_rate=learning_rate,
+                optimizer_type=optimizer,
+                lr_schedule_type=lr_schedule
             )
             self.optimization_settings_changed.emit(self.optimization_manager.settings)
         except ValueError:
@@ -94,16 +103,10 @@ class TrainManager(QObject):
         except Exception as e:
             print(f"Error updating optimization settings: {e}")
 
-    def update_augmentation_settings(self, flip, brightness, contrast, saturation, mirror, rotation):
-        self.augmentation_settings = {
-            'flip': flip,
-            'brightness': brightness,
-            'contrast': contrast,
-            'saturation': saturation,
-            'mirror': mirror,
-            'rotation': rotation
-        }
-        self.augmentation_settings_changed.emit(self.augmentation_settings)
+    def update_augmentation_settings(self, settings):
+        self.data_aug_manager.update_settings('enabled', settings['enabled'])
+        for option in ['random_flip', 'random_brightness', 'random_contrast', 'random_saturation', 'mirror', 'random_rotation']:
+            self.data_aug_manager.update_settings(option, settings[option])
 
     def update_training_settings(self, device):
         self.training_settings['device'] = device
@@ -196,8 +199,8 @@ class TrainManager(QObject):
             for batch_idx, batch in enumerate(train_loader):
                 images, targets = batch['img'], batch['cls']
                 
-                # 应用图像设置
-                images = torch.stack([self.apply_image_settings(img) for img in images])
+                # 应用数据增强
+                images = torch.stack([self.apply_augmentations(img) for img in images])
                 
                 # 前向传播
                 loss, _ = self.model(images, targets)
@@ -327,4 +330,36 @@ class TrainManager(QObject):
 
         dataset = MockDataset(self.total_images)
         return torch.utils.data.DataLoader(dataset, batch_size=batch_size, shuffle=True)
+
+    def apply_augmentations(self, image):
+        settings = self.data_aug_manager.get_settings()
+        if not settings['enabled']:
+            return image
+
+        # 应用各种数据增强
+        if settings['random_flip']:
+            # 实现随机水平翻转
+            pass
+        if settings['random_brightness']:
+            # 实现随机亮度调整
+            pass
+        if settings['random_contrast']:
+            # 实现随机对比度调整
+            pass
+        if settings['random_saturation']:
+            # 实现随机饱和度调整
+            pass
+        if settings['mirror']:
+            # 实现镜像
+            pass
+        if settings['random_rotation']:
+            # 实现随机旋转
+            pass
+
+        return image
+
+
+
+
+
 
