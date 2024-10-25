@@ -13,6 +13,7 @@ import sys
 from ultralytics.data import build_dataloader, build_dataset
 from optimization_manager import OptimizationManager
 from data_aug_manager import DataAugManager
+from image_augmentation import ImageAugmentation
 
 class TrainManager(QObject):
     # 定义信号
@@ -335,28 +336,18 @@ class TrainManager(QObject):
         settings = self.data_aug_manager.get_settings()
         if not settings['enabled']:
             return image
+        if not settings['random_flip']:
+            return image
+        if not settings['random_brightness']:
+            return image
+        if not settings['random_contrast']:
+            return image
+        if not settings['random_saturation']:
+            return image
+        if not settings['random_rotation']:
+            return image
+        return ImageAugmentation.apply_augmentations(image, settings)
 
-        # 应用各种数据增强
-        if settings['random_flip']:
-            # 实现随机水平翻转
-            pass
-        if settings['random_brightness']:
-            # 实现随机亮度调整
-            pass
-        if settings['random_contrast']:
-            # 实现随机对比度调整
-            pass
-        if settings['random_saturation']:
-            # 实现随机饱和度调整
-            pass
-        if settings['mirror']:
-            # 实现镜像
-            pass
-        if settings['random_rotation']:
-            # 实现随机旋转
-            pass
-
-        return image
 
 
 
