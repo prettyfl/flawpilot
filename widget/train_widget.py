@@ -13,7 +13,7 @@ import paramiko
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, project_root)
 
-from config.train_manager import TrainManager
+from config.train_s_manager import TrainManager
 from data_aug_manager import DataAugManager
 from training_manager import TrainingManager
 from utils.ssh_credentials_manager import SSHCredentialsManager
@@ -375,47 +375,40 @@ class TrainWidget(QtWidgets.QWidget):
         self.groupBox_status = QtWidgets.QGroupBox("训练状态")
         self.layout_status = QtWidgets.QVBoxLayout(self.groupBox_status)
 
-        # 当前训练次数
-        self.epoch_display_layout = QtWidgets.QHBoxLayout()
-        self.epoch_display_label = QtWidgets.QLabel("Epoch:")
-        self.epoch_display_layout.addWidget(self.epoch_display_label)
-        self.epoch_display_layout.addStretch()
-        self.layout_status.addLayout(self.epoch_display_layout)
+        # 创建状态显示标签
+        self.status_labels = {}
+        
+        # Epoch 显示
+        self.status_labels['epoch'] = self._create_status_label("Epoch:", "0/0")
+        
+        # 迭代次数显示
+        self.status_labels['iteration'] = self._create_status_label("迭代:", "0/0")
+        
+        # 学习率显示
+        self.status_labels['learning_rate'] = self._create_status_label("学习率:", "0.000000")
+        
+        # 损失值显示
+        self.status_labels['loss'] = self._create_status_label("损失值:", "0.0000")
+        
+        # 已用时间显示
+        self.status_labels['elapsed_time'] = self._create_status_label("已用时间:", "00:00:00")
+        
+        # 预估剩余时间显示
+        self.status_labels['remaining_time'] = self._create_status_label("预计剩余:", "00:00:00")
+        
+        # 平均epoch耗时显示
+        self.status_labels['avg_epoch_time'] = self._create_status_label("平均epoch耗时:", "00:00:00")
 
-        # 当前迭代次数
-        self.data_display_layout = QtWidgets.QHBoxLayout()
-        self.data_display_label = QtWidgets.QLabel("迭代:")
-        self.data_display_layout.addWidget(self.data_display_label)
-        self.data_display_layout.addStretch()
-        self.layout_status.addLayout(self.data_display_layout)
-
-        # 学习速率
-        self.learning_rate_display_layout = QtWidgets.QHBoxLayout()
-        self.learning_rate_display_label = QtWidgets.QLabel("学习速率:")
-        self.learning_rate_display_layout.addWidget(self.learning_rate_display_label)
-        self.learning_rate_display_layout.addStretch()
-        self.layout_status.addLayout(self.learning_rate_display_layout)
-
-        # 失
-        self.loss_display_layout = QtWidgets.QHBoxLayout()
-        self.loss_display_label = QtWidgets.QLabel("损失:")
-        self.loss_display_layout.addWidget(self.loss_display_label)
-        self.loss_display_layout.addStretch()
-        self.layout_status.addLayout(self.loss_display_layout)
-
-        # 已用时显示
-        self.time_display_layout = QtWidgets.QHBoxLayout()
-        self.time_display_label = QtWidgets.QLabel("已用时间:")
-        self.time_display_layout.addWidget(self.time_display_label)
-        self.time_display_layout.addStretch()
-        self.layout_status.addLayout(self.time_display_layout)
-
-        # 将各个组添加到右容器的布局中
-        self.data_layout.addWidget(self.groupBox_status)
+        # 将所有标签添加到状态布局中
+        for label_info in self.status_labels.values():
+            self.layout_status.addLayout(label_info['layout'])  # 使用 layout 键访问实际的布局对象
 
         # 添加弹性空间
-        self.data_layout.addStretch()
-        
+        self.layout_status.addStretch()
+
+        # 将状态组添加到右侧容器的布局中
+        self.data_layout.addWidget(self.groupBox_status)
+
         self.splitter = QtWidgets.QSplitter(Qt.Horizontal)
         self.splitter.addWidget(self.left_container)
         self.splitter.addWidget(self.middle_container)
@@ -428,6 +421,28 @@ class TrainWidget(QtWidgets.QWidget):
         # 修改批量大小和迭代次数的输入框
         self.batch_size_input.textChanged.connect(self.updateIterations)
         self.iterations_input.textChanged.connect(self.updateBatchSize)
+
+    def _create_status_label(self, title, initial_value=""):
+        """创建状态显示的标签布局"""
+        layout = QtWidgets.QHBoxLayout()
+        title_label = QtWidgets.QLabel(title)
+        value_label = QtWidgets.QLabel(initial_value)
+        value_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        
+        # 设置固定宽度以保持对齐
+        title_label.setMinimumWidth(100)
+        value_label.setMinimumWidth(100)
+        
+        layout.addWidget(title_label)
+        layout.addWidget(value_label)
+        layout.addStretch()
+        
+        # 返回包含所有必要信息的字典
+        return {
+            'layout': layout,        # 实际的布局对象
+            'title': title_label,    # 标题标签
+            'value': value_label     # 值标签
+        }
 
     def on_aspect_ratio_changed(self, state):
         if state == Qt.Checked:
@@ -467,7 +482,7 @@ class TrainWidget(QtWidgets.QWidget):
         self.train_manager.image_settings_changed.connect(self.updateImageSettingsUI)
         self.train_manager.optimization_settings_changed.connect(self.updateOptimizationSettingsUI)
         self.train_manager.augmentation_settings_changed.connect(self.updateAugmentationSettingsUI)
-        self.train_manager.training_status_updated.connect(self.updateTrainingStatusUI)
+        self.train_manager.training_status_updated.connect(self.update_training_status)
 
         # 添加这一行来连接导入自定义模型钮的点击事件
         self.import_model_button.clicked.connect(self.importCustomModel)
@@ -500,6 +515,9 @@ class TrainWidget(QtWidgets.QWidget):
         self.training_manager.device_not_available.connect(self.showDeviceNotAvailableMessage)
 
         self.cmbDeviceSelection.currentTextChanged.connect(self.on_device_selection_changed)
+
+        # 连接训练状态更新信号
+        self.training_manager.training_progress_updated.connect(self.update_training_status)
 
     def updateModelConfig(self):
         model = self.cmbModelSelection.currentText()
@@ -790,9 +808,31 @@ class TrainWidget(QtWidgets.QWidget):
                 # 重置设备选择为本地CPU
                 self.cmbDeviceSelection.setCurrentText("本地CPU")
 
+    def update_training_status(self, status):
+        """更新训练状态显示"""
+        if not self.status_labels:
+            return
+        
+        # 更新各个状态标签
+        self.status_labels['epoch']['value'].setText(status['epoch'])
+        self.status_labels['iteration']['value'].setText(status['iteration'])
+        self.status_labels['learning_rate']['value'].setText(f"{status['learning_rate']}")
+        self.status_labels['loss']['value'].setText(f"{status['loss']}")
+
+    def update_training_time(self, time_info):
+        """更新训练时间显示"""
+        if not self.status_labels:
+            return
+        
+        # 更新时间相关的标签
+        self.status_labels['elapsed_time']['value'].setText(time_info['elapsed'])
+        self.status_labels['remaining_time']['value'].setText(time_info['remaining'])
+        self.status_labels['avg_epoch_time']['value'].setText(time_info['avg_epoch'])
+
 if __name__ == "__main__":
     import sys
     app = QtWidgets.QApplication(sys.argv)
     window = TrainWidget()
     window.show()
     sys.exit(app.exec_())
+
