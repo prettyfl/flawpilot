@@ -14,6 +14,11 @@ from ultralytics.data import build_dataloader, build_dataset
 from optimization_manager import OptimizationManager
 from data_aug_manager import DataAugManager
 from image_augmentation import ImageAugmentation
+import json
+import paramiko
+import time
+from utils.sync_manager import SyncManager
+from utils.log_manager import TrainingLogger
 
 class TrainManager(QObject):
     # 定义信号
@@ -22,7 +27,15 @@ class TrainManager(QObject):
     optimization_settings_changed = pyqtSignal(dict)
     augmentation_settings_changed = pyqtSignal(dict)
     training_status_updated = pyqtSignal(dict)
-
+    # 添加新的信号
+    training_started = pyqtSignal()
+    training_paused = pyqtSignal()
+    training_stopped = pyqtSignal()
+    training_resumed = pyqtSignal()
+    training_completed = pyqtSignal()
+    training_error = pyqtSignal(str)
+    time_updated = pyqtSignal(dict)  # 新增时间信号
+    
     def __init__(self):
         super().__init__()
         self.model_config = {'model': 'YOLOv8'}  # 默认使用 YOLOv8
@@ -40,6 +53,14 @@ class TrainManager(QObject):
         self.optimization_manager = OptimizationManager()
         self.total_images = self._get_total_images()  # 使用下划线前缀表示这是一个内部方法
         self.data_aug_manager = DataAugManager()
+        self.is_training = False
+        self.is_paused = False
+        self.current_epoch = 0
+        self.start_time = None
+        self.pause_time = None
+        self.total_pause_time = 0
+        self.last_update_time = None
+        self.epoch_times = []  # 用于存储每个epoch的耗时
 
     def _get_total_images(self):
         try:
@@ -168,67 +189,160 @@ class TrainManager(QObject):
         self.criterion = nn.BCEWithLogitsLoss()
 
     def start_training(self):
-        self.create_model()
-        self.create_optimizer()
-        self.create_criterion()
+        if self.is_training and not self.is_paused:
+            # 如果正在训练，则暂停
+            self.pause_training()
+            return
+            
+        try:
+            if not self.is_paused:
+                # 新训练开始
+                self.create_model()
+                self.create_optimizer()
+                self.create_criterion()
+                self.current_epoch = 0
+            
+            self.is_training = True
+            self.is_paused = False
+            
+            if isinstance(self.model, YOLO):
+                self.train_yolo()
+            else:
+                self.train_custom_model()
+                
+            self.training_started.emit()
+            
+        except Exception as e:
+            self.is_training = False
+            self.training_error.emit(str(e))
+
+    def pause_training(self):
+        try:
+            # 保存检查点
+            checkpoint = {
+                'epoch': self.current_epoch,
+                'model_state': self.model.state_dict(),
+                'optimizer_state': self.optimizer.state_dict() if self.optimizer else None,
+                'training_status': self.training_status,
+                'is_paused': True
+            }
+            
+            # 创建检查点目录（如果不存在）
+            checkpoint_dir = os.path.join(os.getcwd(), 'checkpoints')
+            os.makedirs(checkpoint_dir, exist_ok=True)
+            
+            # 保存检查点文件
+            checkpoint_path = os.path.join(checkpoint_dir, f'checkpoint_pause_{time.strftime("%Y%m%d_%H%M%S")}.pt')
+            torch.save(checkpoint, checkpoint_path)
+            print(f"Checkpoint saved to {checkpoint_path}")
+            
+            self.is_paused = True
+            self.training_paused.emit()
+            
+        except Exception as e:
+            print(f"Error saving checkpoint: {str(e)}")
+            self.training_error.emit(f"保存检查点失败: {str(e)}")
+
+    def stop_training(self):
+        self.is_training = False
+        self.is_paused = False
+        self.current_epoch = 0
+        self.training_stopped.emit()
         
-        # 检查图像设置是否完整
-        if not all(key in self.image_settings for key in ['width', 'height', 'channels']):
-            raise ValueError("Image settings are incomplete. Please set width, height, and channels.")
-        
-        if isinstance(self.model, YOLO):
-            self.train_yolo()
-        else:
-            self.train_custom_model()
+    def resume_training(self):
+        try:
+            # 查找最新的检查点
+            checkpoint_dir = os.path.join(os.getcwd(), 'checkpoints')
+            if os.path.exists(checkpoint_dir):
+                checkpoint_files = [f for f in os.listdir(checkpoint_dir) if f.startswith('checkpoint_pause_')]
+                if checkpoint_files:
+                    # 获取最新的检查点文件
+                    latest_checkpoint = max(checkpoint_files, key=lambda x: os.path.getctime(os.path.join(checkpoint_dir, x)))
+                    checkpoint_path = os.path.join(checkpoint_dir, latest_checkpoint)
+                    
+                    # 加载检查点
+                    checkpoint = torch.load(checkpoint_path)
+                    
+                    # 恢复模型和优化器状态
+                    self.model.load_state_dict(checkpoint['model_state'])
+                    if checkpoint['optimizer_state'] and self.optimizer:
+                        self.optimizer.load_state_dict(checkpoint['optimizer_state'])
+                    
+                    # 恢复训练状态
+                    self.current_epoch = checkpoint['epoch']
+                    self.training_status = checkpoint['training_status']
+                    
+                    print(f"Resumed from checkpoint: {checkpoint_path}")
+            
+            self.is_paused = False
+            self.training_resumed.emit()
+            self.start_training()  # 继续训练
+            
+        except Exception as e:
+            print(f"Error loading checkpoint: {str(e)}")
+            self.training_error.emit(f"加载检查点失败: {str(e)}")
 
     def train_yolo(self):
-        epochs = self.optimization_manager.get_epochs()
-        batch_size = self.optimization_manager.get_batch_size()
-        
-        # 设置练参数
-        data_yaml_path = os.path.join('dataset', 'data.yaml')
-        
         try:
-            # 创建自定义数据加载器
-            train_loader, _ = build_dataloader(data_yaml_path, batch_size=batch_size, img_size=640, augment=True)
-        except Exception as e:
-            print(f"Error loading dataset: {e}. Using mock data.")
-            train_loader = self.create_mock_dataloader(batch_size)
-        
-        # 自定义训练循环
-        for epoch in range(epochs):
-            for batch_idx, batch in enumerate(train_loader):
-                images, targets = batch['img'], batch['cls']
+            epochs = self.optimization_manager.get_epochs()
+            batch_size = self.optimization_manager.get_batch_size()
+            
+            # 设置训练参数
+            data_yaml_path = os.path.join('dataset', 'data.yaml')
+            
+            try:
+                train_loader, _ = build_dataloader(data_yaml_path, batch_size=batch_size, img_size=640, augment=True)
+            except Exception as e:
+                print(f"Error loading dataset: {e}. Using mock data.")
+                train_loader = self.create_mock_dataloader(batch_size)
+            
+            # 从上次暂停的地方继续
+            for epoch in range(self.current_epoch, epochs):
+                if not self.is_training:
+                    break
+                    
+                if self.is_paused:
+                    # 保存当前状态的检查点
+                    self.pause_training()
+                    self.current_epoch = epoch
+                    return
+            
+                for batch_idx, batch in enumerate(train_loader):
+                    images, targets = batch['img'], batch['cls']
+                    
+                    # 应用数据增强
+                    images = torch.stack([self.apply_augmentations(img) for img in images])
+                    
+                    # 前向传播
+                    loss, _ = self.model(images, targets)
+                    
+                    # 反向传播和优化
+                    loss.backward()
+                    self.optimizer.step()
+                    self.optimizer.zero_grad()
+                    
+                    # 应用 warmup
+                    self.optimization_manager.apply_warmup(epoch * len(train_loader) + batch_idx)
+                    
+                    # 更新训练状态
+                    self.training_status['epoch'] = epoch + 1
+                    self.training_status['loss'].append(loss.item())
+                    self.training_status_updated.emit(self.training_status)
                 
-                # 应用数据增强
-                images = torch.stack([self.apply_augmentations(img) for img in images])
-                
-                # 前向传播
-                loss, _ = self.model(images, targets)
-                
-                # 反向传播和优化
-                loss.backward()
-                self.optimizer.step()
-                self.optimizer.zero_grad()
-                
-                # 应用 warmup
-                self.optimization_manager.apply_warmup(epoch * len(train_loader) + batch_idx)
+                # 更新学习率
+                self.optimization_manager.step_scheduler()
                 
                 # 更新训练状态
-                self.training_status['epoch'] = epoch + 1
-                self.training_status['loss'].append(loss.item())
+                current_lr = self.optimization_manager.get_current_lr()
+                self.training_status['learning_rate'] = current_lr
                 self.training_status_updated.emit(self.training_status)
             
-            # 更新学习率
-            self.optimization_manager.step_scheduler()
-            
-            # 更新训练状态
-            current_lr = self.optimization_manager.get_current_lr()
-            self.training_status['learning_rate'] = current_lr
-            self.training_status_updated.emit(self.training_status)
-        
-        # 训练完成后保存模型
-        self.model.save('trained_model.pt')
+            if self.is_training:  # 如果是正常完成而不是被中断
+                self.training_completed.emit()
+                
+        except Exception as e:
+            self.training_error.emit(str(e))
+            raise
 
     def train_custom_model(self):
         # 实现自定义模型的训练逻辑
@@ -264,14 +378,6 @@ class TrainManager(QObject):
         
         # 训练完成后保存模型
         torch.save(self.model.state_dict(), 'custom_trained_model.pt')
-
-    def stop_training(self):
-        # 实现停止训练的逻辑
-        print("Training stopped.")
-
-    def resume_training(self):
-        # 实现恢复训练的逻辑
-        print("Training resumed.")
 
     def plot_training_progress(self):
         # 使用matplotlib创建训练进度图
@@ -348,8 +454,243 @@ class TrainManager(QObject):
             return image
         return ImageAugmentation.apply_augmentations(image, settings)
 
+    def train_on_cloud(self):
+        max_retries = 3
+        retry_delay = 5  # seconds
+        retry_count = 0
+        
+        while retry_count < max_retries:
+            try:
+                if not self.ssh_client or not self.ssh_client.get_transport().is_active():
+                    self._reconnect_ssh()
+            
+                # 创建同步管理器
+                sftp = self.ssh_client.open_sftp()
+                sync_manager = SyncManager(
+                local_dir='./training',
+                remote_dir='~/autodl-tmp/training',
+                sftp=sftp
+                )
+            
+                # 创建日志管理器
+                self.logger = TrainingLogger()
+                
+                # 开始文件监控
+                sync_manager.start_monitoring()
+                
+                try:
+                    # 准备训练配置
+                    training_config = self._prepare_training_config()
+                    
+                    # 同步初始文件
+                    self._sync_initial_files(sync_manager)
+                    
+                    # 检查是否有之前的检查点
+                    checkpoint = self._check_remote_checkpoint()
+                    if checkpoint:
+                        self._restore_from_checkpoint(checkpoint)
+                    
+                    # 开始训练
+                    self._execute_cloud_training()
+                
+                finally:
+                    sync_manager.stop_monitoring()
+                    sftp.close()
+            
+                break  # 训练成功完成，退出重试循环
+            
+            except paramiko.SSHException as e:
+                retry_count += 1
+                self.logger.log_error(f"SSH connection error (attempt {retry_count}/{max_retries})", e)
+                
+                if retry_count < max_retries:
+                    time.sleep(retry_delay)
+                    continue
+                raise
+            
+            except Exception as e:
+                self.logger.log_error("Unexpected error during cloud training", e)
+            raise
 
+    def _reconnect_ssh(self):
+        """重新建立SSH连接"""
+        if self.ssh_client:
+            self.ssh_client.close()
+        
+        ssh_cmd, password = self.ssh_credentials_manager.load_credentials()
+        if not ssh_cmd or not password:
+            raise ValueError("No saved SSH credentials available")
+            
+        username, hostname = ssh_cmd.split('@')
+        self.ssh_client = paramiko.SSHClient()
+        self.ssh_client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        self.ssh_client.connect(
+            hostname=hostname,
+            username=username,
+            password=password,
+            timeout=10
+        )
 
+    def _prepare_training_config(self):
+        """准备训练配置"""
+        return {
+            'batch_size': self.optimization_manager.get_batch_size(),
+            'epochs': self.optimization_manager.get_epochs(),
+            'learning_rate': self.optimization_manager.get_learning_rate(),
+            'optimizer': self.optimization_manager.get_optimizer_type(),
+            'lr_schedule': self.optimization_manager.get_lr_schedule_type(),
+            'augmentation': self.data_aug_manager.get_settings(),
+            'device': "cuda" if self.training_settings['device'] == "云端GPU" else "cpu"
+        }
+
+    def _sync_initial_files(self, sync_manager):
+        """同步初始训练文件"""
+        essential_files = [
+            'model.py',
+            'data.yaml',
+            'training_config.json',
+            # 添加其他必要文件
+        ]
+        
+        for file in essential_files:
+            if os.path.exists(file):
+                sync_manager.queue_sync(file)
+        
+        sync_manager.sync_files()
+
+    def _check_remote_checkpoint(self):
+        """检查远程检查点"""
+        try:
+            stdin, stdout, stderr = self.ssh_client.exec_command(
+                'ls -t ~/autodl-tmp/training/logs/*/checkpoint_*.pt 2>/dev/null | head -n 1'
+            )
+            checkpoint_path = stdout.read().decode().strip()
+            
+            if checkpoint_path:
+                # 下载检查点
+                local_path = os.path.join(self.logger.session_dir, 'remote_checkpoint.pt')
+                sftp = self.ssh_client.open_sftp()
+                sftp.get(checkpoint_path, local_path)
+                sftp.close()
+                return torch.load(local_path)
+                
+        except Exception as e:
+            self.logger.log_error("Error checking remote checkpoint", e)
+        
+        return None
+
+    def _restore_from_checkpoint(self, checkpoint):
+        """从检查点恢复训练状态"""
+        self.model.load_state_dict(checkpoint['model_state'])
+        self.optimizer.load_state_dict(checkpoint['optimizer_state'])
+        self.current_epoch = checkpoint['epoch']
+        self.training_status = checkpoint.get('training_status', {})
+
+    def _execute_cloud_training(self):
+        try:
+            # 添加训练控制信号处理
+            control_file = os.path.join('~/autodl-tmp/training', 'control.json')
+            
+            if self.is_paused:
+                # 向云端发送暂停信号
+                control = {'action': 'pause'}
+                self.ssh_client.exec_command(f'echo \'{json.dumps(control)}\' > {control_file}')
+                return
+                
+            command = (
+                f"cd ~/autodl-tmp/training && "
+                f"python train.py "
+                f"--config training_config.json "
+                f"--resume {self.current_epoch if self.current_epoch else 0} "
+                f"--control-file {control_file}"  # 添加控制文件参数
+            )
+            
+            stdin, stdout, stderr = self.ssh_client.exec_command(command)
+        
+            while True:
+                line = stdout.readline()
+                if not line:
+                    break
+                
+            # 解析训练输出
+                try:
+                    training_info = self.parse_training_output(line)
+                    if training_info:
+                        # 更新训练状态
+                        self.training_status.update(training_info)
+                        self.training_status_updated.emit(self.training_status)
+                        
+                        # 记录到日志
+                        self.logger.log_training_state(
+                            training_info.get('epoch', 0),
+                            training_info
+                        )
+                        
+                        # 定期保存检查点
+                        if training_info.get('epoch', 0) % 5 == 0:  # 每5个epoch保存一次
+                            self.logger.save_checkpoint(
+                                self.model.state_dict(),
+                                self.optimizer.state_dict()
+                            )
+                except Exception as e:
+                    self.logger.log_error("Error parsing training output", e)
+                
+        except Exception as e:
+            self.logger.log_error("Error during cloud training execution", e)
+            raise
+
+    def save_checkpoint(self, is_cloud=False):
+        try:
+            checkpoint = {
+                'epoch': self.current_epoch,
+                'model_state': self.model.state_dict(),
+                'optimizer_state': self.optimizer.state_dict() if self.optimizer else None,
+                'training_status': self.training_status,
+                'is_paused': True
+            }
+            
+            if is_cloud:
+                # 云端检查点保存
+                checkpoint_path = '~/autodl-tmp/training/checkpoints/checkpoint_pause.pt'
+                save_command = f"torch.save(checkpoint, '{checkpoint_path}')"
+                self.ssh_client.exec_command(f"python -c '{save_command}'")
+            else:
+                # 本地检查点保存
+                checkpoint_dir = os.path.join(os.getcwd(), 'checkpoints')
+                os.makedirs(checkpoint_dir, exist_ok=True)
+                checkpoint_path = os.path.join(checkpoint_dir, 
+                    f'checkpoint_pause_{time.strftime("%Y%m%d_%H%M%S")}.pt')
+                torch.save(checkpoint, checkpoint_path)
+                
+            print(f"Checkpoint saved to {checkpoint_path}")
+            return checkpoint_path
+            
+        except Exception as e:
+            print(f"Error saving checkpoint: {str(e)}")
+            raise
+
+    def _update_training_time(self):
+        if not self.start_time:
+            return
+            
+        current_time = time.time()
+        elapsed_time = current_time - self.start_time - self.total_pause_time
+        
+        if self.epoch_times and self.current_epoch > 0:
+            avg_epoch_time = sum(self.epoch_times) / len(self.epoch_times)
+            remaining_epochs = self.optimization_settings.get('epochs', 100) - self.current_epoch
+            estimated_remaining_time = avg_epoch_time * remaining_epochs
+        else:
+            estimated_remaining_time = None
+            
+        time_info = {
+            'elapsed_time': elapsed_time,
+            'estimated_remaining_time': estimated_remaining_time,
+            'current_epoch': self.current_epoch,
+            'total_epochs': self.optimization_settings.get('epochs', 100)
+        }
+        
+        self.time_updated.emit(time_info)
 
 
 

@@ -6,8 +6,8 @@ from PyQt5.QtCore import Qt
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 import numpy as np
-from PyQt5.QtWidgets import QFileDialog, QMessageBox
-
+from PyQt5.QtWidgets import QFileDialog, QMessageBox, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QCheckBox
+import paramiko
 
 # 获取项目根目录
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -15,14 +15,82 @@ sys.path.insert(0, project_root)
 
 from config.train_manager import TrainManager
 from data_aug_manager import DataAugManager
+from training_manager import TrainingManager
+from utils.ssh_credentials_manager import SSHCredentialsManager
 
+class SSHLoginDialog(QDialog):
+    
+    def __init__(self, parent=None, credentials_manager=None):
+        super().__init__(parent)
+        self.credentials_manager = credentials_manager
+        self.setWindowTitle("云端设备登录")
+        self.setup_ui()
+        self.load_saved_credentials()
+
+    def setup_ui(self):
+        layout = QVBoxLayout()
+
+        # SSH命令输入
+        ssh_cmd_layout = QHBoxLayout()
+        ssh_cmd_label = QLabel("SSH命令:")
+        self.ssh_cmd_input = QLineEdit()
+        self.ssh_cmd_input.setPlaceholderText("root@ssh.instance.autodl.com")
+        ssh_cmd_layout.addWidget(ssh_cmd_label)
+        ssh_cmd_layout.addWidget(self.ssh_cmd_input)
+        layout.addLayout(ssh_cmd_layout)
+
+        # 密码输入
+        password_layout = QHBoxLayout()
+        password_label = QLabel("密码:")
+        self.password_input = QLineEdit()
+        self.password_input.setEchoMode(QLineEdit.Password)
+        password_layout.addWidget(password_label)
+        password_layout.addWidget(self.password_input)
+        layout.addLayout(password_layout)
+
+        # 保存凭证选项
+        self.save_credentials_checkbox = QCheckBox("保存凭证")
+        layout.addWidget(self.save_credentials_checkbox)
+
+        # 按钮
+        button_layout = QHBoxLayout()
+        self.ok_button = QPushButton("确定")
+        self.cancel_button = QPushButton("取消")
+        self.ok_button.clicked.connect(self.accept)
+        self.cancel_button.clicked.connect(self.reject)
+        button_layout.addWidget(self.ok_button)
+        button_layout.addWidget(self.cancel_button)
+        layout.addLayout(button_layout)
+
+        self.setLayout(layout)
+
+    def load_saved_credentials(self):
+        if self.credentials_manager:
+            ssh_cmd, password = self.credentials_manager.load_credentials()
+            if ssh_cmd and password:
+                self.ssh_cmd_input.setText(ssh_cmd)
+                self.password_input.setText(password)
+                self.save_credentials_checkbox.setChecked(True)
+
+    def get_credentials(self):
+        ssh_cmd = self.ssh_cmd_input.text()
+        password = self.password_input.text()
+        
+        if self.save_credentials_checkbox.isChecked() and self.credentials_manager:
+            self.credentials_manager.save_credentials(ssh_cmd, password)
+            
+        return ssh_cmd, password
+    
 class TrainWidget(QtWidgets.QWidget):
     def __init__(self):
         super().__init__()
+        self.ssh_credentials_manager = SSHCredentialsManager()
         self.train_manager = TrainManager()
+        self.training_manager = TrainingManager(self.train_manager)
         self.data_aug_manager = DataAugManager()
         self.setupUi()
         self.connectSignals()
+        
         
         # 使用 getattr 来安全地获取 total_images 属性，如果不存在则使用默认值
         self.total_images = getattr(self.train_manager, 'total_images', 1000)
@@ -30,6 +98,8 @@ class TrainWidget(QtWidgets.QWidget):
         self.using_mock_data = self.total_images == 1000  # 假设1000是默认值
         if self.using_mock_data:
             QMessageBox.information(self, "使用模拟数据", "未找到实际数据集，将使用模拟数据进行训练。")
+
+        self.ssh_client = None
 
     def setupUi(self):
         self.setObjectName("TrainWidget")
@@ -388,9 +458,9 @@ class TrainWidget(QtWidgets.QWidget):
         self.cmbOptimizerSelection.currentIndexChanged.connect(self.updateOptimizationSettings)
         self.data_augmentation_checkbox.stateChanged.connect(self.onDataAugmentationChanged)
         self.cmbDeviceSelection.currentIndexChanged.connect(self.updateTrainingSettings)
-        self.start_train_button.clicked.connect(self.train_manager.start_training)
-        self.on_stop_button.clicked.connect(self.train_manager.stop_training)
-        self.on_resume_button.clicked.connect(self.train_manager.resume_training)
+        self.start_train_button.clicked.connect(self.training_manager.start_training)
+        self.on_stop_button.clicked.connect(self.training_manager.stop_training)
+        self.on_resume_button.clicked.connect(self.training_manager.resume_training)
 
         # 连接TrainManager的信号到UI更新方法
         self.train_manager.model_changed.connect(self.updateModelUI)
@@ -410,6 +480,26 @@ class TrainWidget(QtWidgets.QWidget):
 
         # 连接DataAugManager的信号
         self.data_aug_manager.augmentation_settings_changed.connect(self.updateAugmentationUI)
+
+        # Connect training buttons to TrainingManager
+        self.start_train_button.clicked.connect(self.training_manager.start_training)
+        self.on_stop_button.clicked.connect(self.training_manager.stop_training)
+        self.on_resume_button.clicked.connect(self.training_manager.resume_training)
+
+        # Connect TrainingManager signals to UI update methods
+        self.training_manager.training_started.connect(self.onTrainingStarted)
+        self.training_manager.training_stopped.connect(self.onTrainingStopped)
+        self.training_manager.training_resumed.connect(self.onTrainingResumed)
+        self.training_manager.training_completed.connect(self.onTrainingCompleted)
+        self.training_manager.training_progress_updated.connect(self.updateTrainingProgress)
+
+        # Connect device selection to TrainingManager
+        self.cmbDeviceSelection.currentTextChanged.connect(self.training_manager.set_device)
+        
+        # Connect the new signal
+        self.training_manager.device_not_available.connect(self.showDeviceNotAvailableMessage)
+
+        self.cmbDeviceSelection.currentTextChanged.connect(self.on_device_selection_changed)
 
     def updateModelConfig(self):
         model = self.cmbModelSelection.currentText()
@@ -607,6 +697,98 @@ class TrainWidget(QtWidgets.QWidget):
         self.data_augmentation_checkbox.setChecked(settings['enabled'])
         for option, (_, checkbox) in self.aug_options.items():
             checkbox.setChecked(settings[option])
+
+    def onTrainingStarted(self):
+        self.start_train_button.setEnabled(False)
+        self.on_stop_button.setEnabled(True)
+        self.on_resume_button.setEnabled(False)
+        QtWidgets.QMessageBox.information(self, "Training Started", "Training process has been started.")
+
+    def onTrainingStopped(self):
+        self.start_train_button.setEnabled(True)
+        self.on_stop_button.setEnabled(False)
+        self.on_resume_button.setEnabled(True)
+        QtWidgets.QMessageBox.information(self, "Training Stopped", "Training process has been stopped.")
+
+    def onTrainingResumed(self):
+        self.start_train_button.setEnabled(False)
+        self.on_stop_button.setEnabled(True)
+        self.on_resume_button.setEnabled(False)
+        QtWidgets.QMessageBox.information(self, "Training Resumed", "Training process has been resumed.")
+
+    def onTrainingCompleted(self):
+        self.start_train_button.setEnabled(True)
+        self.on_stop_button.setEnabled(False)
+        self.on_resume_button.setEnabled(False)
+        QtWidgets.QMessageBox.information(self, "Training Completed", "Training process has been completed.")
+
+    def updateTrainingProgress(self, progress_info):
+        # Update UI elements with training progress information
+        self.epoch_display_label.setText(f"Epoch: {progress_info['epoch']}")
+        self.loss_display_label.setText(f"Loss: {progress_info['loss']:.4f}")
+        
+        # Update charts
+        self.updateLossChart(progress_info['loss'])
+        self.updateAccuracyChart(progress_info['accuracy'])
+
+    def updateLossChart(self, loss):
+        # Update loss chart
+        pass
+
+    def updateAccuracyChart(self, accuracy):
+        # Update accuracy chart
+        pass
+
+    def showDeviceNotAvailableMessage(self, message):
+        QtWidgets.QMessageBox.warning(self, "设备不可用", message)
+        # 可选：将设备选择重置为CPU
+        self.cmbDeviceSelection.setCurrentText("本地CPU")
+
+    def on_device_selection_changed(self, device):
+        dialog = SSHLoginDialog(self, self.ssh_credentials_manager)
+        if device in ["云端CPU", "云端GPU"]:
+            self.setup_cloud_connection()
+        else:
+            if self.ssh_client and self.ssh_client.get_transport():
+                self.ssh_client.close()
+                self.ssh_client = None
+
+    def setup_cloud_connection(self):
+        dialog = SSHLoginDialog(self)
+        if dialog.exec_() == QDialog.Accepted:
+            ssh_cmd, password = dialog.get_credentials()
+            try:
+                # 解析SSH命令
+                username, hostname = ssh_cmd.split('@')
+                
+                # 创建SSH客户端
+                self.ssh_client = paramiko.SSHClient()
+                self.ssh_client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+                
+                # 尝试连接
+                self.ssh_client.connect(
+                    hostname=hostname,
+                    username=username,
+                    password=password,
+                    timeout=10
+                )
+                
+                QMessageBox.information(self, "连接成功", "已成功连接到云端设备")
+                
+            except Exception as e:
+                error_msg = str(e)
+                suggestions = [
+                    "请检查云端实例是否已开机",
+                    "请确认SSH命令格式是否正确",
+                    "请确认密码是否正确",
+                    "请确认网络连接是否正常"
+                ]
+                
+                detailed_msg = f"连接失败: {error_msg}\n\n可能的原因:\n" + "\n".join(f"- {s}" for s in suggestions)
+                
+                QMessageBox.warning(self, "连接失败", detailed_msg)
+                # 重置设备选择为本地CPU
+                self.cmbDeviceSelection.setCurrentText("本地CPU")
 
 if __name__ == "__main__":
     import sys
