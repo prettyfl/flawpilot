@@ -92,6 +92,17 @@ class TrainWidget(QtWidgets.QWidget):
         self.training_manager = TrainingManager(self.train_manager)
         
         self.data_aug_manager = DataAugManager()
+        
+        # 添加验证计时器 - 移到这里，在setupUi之前
+        self.validation_timer = QtCore.QTimer()
+        self.validation_timer.setSingleShot(True)  # 设置为单次触发
+        self.validation_timer.setInterval(500)    # 设置0.5秒的延迟
+        
+        # 存储待验证的控件
+        self.pending_validation = None
+        self.pending_validation_params = None
+        
+        # 然后再调用setupUi和其他初始化方法
         self.setupUi()
         self.connectSignals()
         
@@ -114,6 +125,13 @@ class TrainWidget(QtWidgets.QWidget):
             self.training_manager.metrics_updated.connect(self.update_plots)
         else:
             print("Warning: metrics_updated signal not found in training_manager")
+
+        # 添加一个列表来跟踪需要在训练时锁定的控件
+        self.lockable_widgets = []
+        self.setup_lockable_widgets()
+
+        # 添加输入验证器
+        self.setup_input_validators()
 
     def setupUi(self):
         self.setObjectName("TrainWidget")
@@ -435,6 +453,12 @@ class TrainWidget(QtWidgets.QWidget):
         self.batch_size_input.textChanged.connect(self.updateIterations)
         self.iterations_input.textChanged.connect(self.updateBatchSize)
 
+        # 修改优化设置区域的信号连接
+        self.batch_size_input.editingFinished.connect(self.updateOptimizationSettings)
+        self.epochs_input.editingFinished.connect(self.updateOptimizationSettings)
+        self.iterations_input.editingFinished.connect(self.updateOptimizationSettings)
+        self.learning_rate_input.editingFinished.connect(self.updateOptimizationSettings)
+
     def _create_status_label(self, title, initial_value=""):
         """创建状态显示的标签布局"""
         layout = QtWidgets.QHBoxLayout()
@@ -546,27 +570,52 @@ class TrainWidget(QtWidgets.QWidget):
             self.backbone_label.setVisible(False)
 
     def updateImageSettings(self):
-        width = int(self.input_width.text()) if self.input_width.text() else 0
-        height = int(self.input_height.text()) if self.input_height.text() else 0
-        channels = int(self.input_channel.text()) if self.input_channel.text() else 0
-        aspect_ratio_locked = self.checkbox_aspect_ratio.isChecked()
-        self.train_manager.update_image_settings(width, height, channels, aspect_ratio_locked)
-
-    def updateOptimizationSettings(self):
+        """更新图像设置"""
         try:
-            settings = {
-                'batch_size': self.batch_size_input.text(),
-                'iterations': self.iterations_input.text(),
-                'epochs': self.epochs_input.text(),
-                'learning_rate': self.learning_rate_input.text(),
-                'optimizer': self.cmbOptimizerSelection.currentText(),
-                'lr_schedule': self.cmbLRScheduleSelection.currentText()
-            }
+            # 获取输入值
+            channels = int(self.input_channel.text()) if self.input_channel.text() else 0
+            width = int(self.input_width.text()) if self.input_width.text() else 0
+            height = int(self.input_height.text()) if self.input_height.text() else 0
             
-            # 只传递设置字典给update_optimization_settings方法
+            # 验证所有必填字段
+            if not all([channels, width, height]):
+                return
+                
+            aspect_ratio_locked = self.checkbox_aspect_ratio.isChecked()
+            
+            # 更新设置
+            self.train_manager.update_image_settings(width, height, channels, aspect_ratio_locked)
+            
+        except ValueError:
+            # 这里不需要额外处理，因为validate_input已经处理了输入验证
+            pass
+##############################################################
+    def updateOptimizationSettings(self):
+        """更新优化设置"""
+        try:
+            # 获取当前输入值
+            batch_size = self.batch_size_input.text().strip()
+            epochs = self.epochs_input.text().strip()
+            iterations = self.iterations_input.text().strip()
+            learning_rate = self.learning_rate_input.text().strip()
+            optimizer = self.optimizer_combo.currentText()
+            lr_schedule = self.lr_schedule_combo.currentText()
+
+            # 创建设置字典
+            settings = {
+                'batch_size': batch_size if batch_size else '1',
+                'epochs': epochs if epochs else '1',
+                'iterations': iterations if iterations else '0',
+                'learning_rate': learning_rate if learning_rate else '0.001',
+                'optimizer': optimizer,
+                'lr_schedule': lr_schedule
+            }
+
+            # 更新设置
             self.train_manager.update_optimization_settings(settings)
+            
         except Exception as e:
-            QMessageBox.warning(self, "Error", f"Failed to update optimization settings: {str(e)}")
+            print(f"Error updating optimization settings: {str(e)}")
 
     def updateAugmentationSettings(self):
         flip = self.random_flip_yes.isChecked()
@@ -730,28 +779,25 @@ class TrainWidget(QtWidgets.QWidget):
             checkbox.setChecked(settings[option])
 
     def onTrainingStarted(self):
-        self.start_train_button.setEnabled(False)
-        self.on_stop_button.setEnabled(True)
-        self.on_resume_button.setEnabled(False)
+        """训练开始时的处理"""
+        self.lock_training_ui()
         QtWidgets.QMessageBox.information(self, "Training Started", "Training process has been started.")
 
     def onTrainingStopped(self):
-        self.start_train_button.setEnabled(True)
-        self.on_stop_button.setEnabled(False)
-        self.on_resume_button.setEnabled(True)
+        """训练停止时的处理"""
+        self.unlock_training_ui()
         QtWidgets.QMessageBox.information(self, "Training Stopped", "Training process has been stopped.")
 
+    def onTrainingCompleted(self):
+        """训练完成时的处理"""
+        self.unlock_training_ui()
+        QtWidgets.QMessageBox.information(self, "Training Completed", "Training process has been completed.")
+
     def onTrainingResumed(self):
-        self.start_train_button.setEnabled(False)
-        self.on_stop_button.setEnabled(True)
+        """训练恢复时的处理"""
+        self.lock_training_ui()
         self.on_resume_button.setEnabled(False)
         QtWidgets.QMessageBox.information(self, "Training Resumed", "Training process has been resumed.")
-
-    def onTrainingCompleted(self):
-        self.start_train_button.setEnabled(True)
-        self.on_stop_button.setEnabled(False)
-        self.on_resume_button.setEnabled(False)
-        QtWidgets.QMessageBox.information(self, "Training Completed", "Training process has been completed.")
 
     def updateTrainingProgress(self, progress_info):
         # Update UI elements with training progress information
@@ -876,6 +922,88 @@ class TrainWidget(QtWidgets.QWidget):
 
         except Exception as e:
             print(f"Error updating plots: {str(e)}")
+
+    def setup_lockable_widgets(self):
+        """设置需要在训练时锁定的控件列表"""
+        # 模型配置区域
+        self.lockable_widgets.extend([
+            self.cmbModelSelection,
+            self.cmbBackboneSelection,
+            self.import_model_button,
+            self.fpn_yes,
+            self.fpn_no
+        ])
+        
+        # 图像设置区域
+        self.lockable_widgets.extend([
+            self.input_channel,
+            self.input_width,
+            self.input_height,
+            self.checkbox_aspect_ratio
+        ])
+        
+        # 优化设置区域
+        self.lockable_widgets.extend([
+            self.batch_size_input,
+            self.epochs_input,
+            self.iterations_input,
+            self.cmbOptimizerSelection,
+            self.learning_rate_input,
+            self.cmbLRScheduleSelection,
+            self.step_decay_step_input,
+            self.step_decay_rate_input,
+            self.save_interval_input,
+            self.warmup_start_input,
+            self.warmup_steps_input
+        ])
+        
+        # 数据增强区域
+        self.lockable_widgets.append(self.data_augmentation_checkbox)
+        for _, (_, checkbox) in self.aug_options.items():
+            self.lockable_widgets.append(checkbox)
+            
+        # 训练设置区域 - 只添加设备选择，不包括训练控制按钮
+        self.lockable_widgets.append(self.cmbDeviceSelection)
+
+    def lock_training_ui(self):
+        """在训练开始时锁定UI元素"""
+        for widget in self.lockable_widgets:
+            widget.setEnabled(False)
+            
+        # 设置训练控制按钮的状态
+        self.start_train_button.setEnabled(False)
+        self.on_stop_button.setEnabled(True)
+        self.on_resume_button.setEnabled(False)
+
+    def unlock_training_ui(self):
+        """在训练结束时解锁UI元素"""
+        for widget in self.lockable_widgets:
+            widget.setEnabled(True)
+            
+        # 设置训练控制按钮的状态
+        self.start_train_button.setEnabled(True)
+        self.on_stop_button.setEnabled(False)
+        self.on_resume_button.setEnabled(False)
+
+    def setup_input_validators(self):
+        """设置输入验证器 - 现在主要用于设置样式和其他验证"""
+        # 设置输入框的样式
+        style = """
+            QLineEdit {
+                padding: 5px;
+                border: 1px solid #ccc;
+                border-radius: 3px;
+            }
+            QLineEdit:focus {
+                border-color: #0078d4;
+            }
+        """
+        
+        # 应用样式
+        self.batch_size_input.setStyleSheet(style)
+        self.epochs_input.setStyleSheet(style)
+        self.iterations_input.setStyleSheet(style)
+        self.learning_rate_input.setStyleSheet(style)
 
 if __name__ == "__main__":
     import sys

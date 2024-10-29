@@ -40,7 +40,7 @@ class TrainManager(QObject):
         super().__init__()
         self.model_config = {'model': 'YOLOv8'}  # 默认使用 YOLOv8
         self.image_settings = {}
-        self.optimization_settings = {}
+        self.optimization_settings = {} 
         self.augmentation_settings = {}
         self.training_settings = {}
         self.training_status = {'epoch': 0, 'loss': [], 'accuracy': []}
@@ -92,12 +92,23 @@ class TrainManager(QObject):
 
     def update_optimization_settings(self, settings):
         try:
-            batch_size = int(settings.get('batch_size', 0))
-            iterations = int(settings.get('iterations', 0))
-            epochs = int(settings.get('epochs', 0))
-            learning_rate = float(settings.get('learning_rate', 0.0))
+            # 只有当所有必需的值都存在且有效时才更新设置
+            batch_size = settings.get('batch_size', '')
+            iterations = settings.get('iterations', '')
+            epochs = settings.get('epochs', '')
+            learning_rate = settings.get('learning_rate', '')
             optimizer = settings.get('optimizer', '')
             lr_schedule = settings.get('lr_schedule', '')
+
+            # 如果任何必需的值为空，直接返回
+            if not all([batch_size, epochs, learning_rate, optimizer]):
+                return
+
+            # 转换为适当的类型
+            batch_size = int(batch_size)
+            iterations = int(iterations) if iterations else 0
+            epochs = int(epochs)
+            learning_rate = float(learning_rate)
 
             if batch_size < 0 or iterations < 0 or epochs < 0 or learning_rate < 0:
                 return  # 不做任何操作，等待有效输入
@@ -119,6 +130,7 @@ class TrainManager(QObject):
                 lr_schedule_type=lr_schedule
             )
             self.optimization_settings_changed.emit(self.optimization_manager.settings)
+        
         except ValueError:
             # 输入不是有效的数字，不做任何操作
             pass
