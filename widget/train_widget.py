@@ -86,13 +86,16 @@ class TrainWidget(QtWidgets.QWidget):
         super().__init__()
         self.ssh_credentials_manager = SSHCredentialsManager()
         self.train_manager = TrainManager()
+        
+        # 修改这里的初始化顺序
+        from training_manager import TrainingManager  # 确保正确导入
         self.training_manager = TrainingManager(self.train_manager)
+        
         self.data_aug_manager = DataAugManager()
         self.setupUi()
         self.connectSignals()
         
-        
-        # 使用 getattr 来安全地获取 total_images 属性，如果不存在则使用默认值
+        # 使用 getattr 来安全地获取 total_images 属性
         self.total_images = getattr(self.train_manager, 'total_images', 1000)
         
         self.using_mock_data = self.total_images == 1000  # 假设1000是默认值
@@ -100,6 +103,17 @@ class TrainWidget(QtWidgets.QWidget):
             QMessageBox.information(self, "使用模拟数据", "未找到实际数据集，将使用模拟数据进行训练。")
 
         self.ssh_client = None
+
+        # 添加用于存储训练指标的列表
+        self.loss_values = []
+        self.f1_values = []
+        self.epochs = []
+        
+        # 确保 training_manager 已经正确初始化后再连接信号
+        if hasattr(self.training_manager, 'metrics_updated'):
+            self.training_manager.metrics_updated.connect(self.update_plots)
+        else:
+            print("Warning: metrics_updated signal not found in training_manager")
 
     def setupUi(self):
         self.setObjectName("TrainWidget")
@@ -346,26 +360,25 @@ class TrainWidget(QtWidgets.QWidget):
         self.middle_container = QtWidgets.QWidget()
         self.middle_layout = QtWidgets.QVBoxLayout(self.middle_container)
 
+        # 创建损失函数图表
         self.loss_fig = Figure(figsize=(4, 3), dpi=100)
-        ax1 = self.loss_fig.add_subplot(111)
-        x = np.linspace(0, 10, 100)
-        y = np.sin(x)
-        ax1.plot(x, y, color='y')
-        ax1.set_xlabel('Epoch')
-        ax1.set_ylabel('Loss')
-        ax1.set_title("LOSS")
+        self.loss_ax = self.loss_fig.add_subplot(111)
+        self.loss_ax.set_xlabel('Epoch')
+        self.loss_ax.set_ylabel('Loss')
+        self.loss_ax.set_title("Training Loss")
+        self.loss_ax.grid(True)
         self.loss_canvas = FigureCanvas(self.loss_fig)
         self.middle_layout.addWidget(self.loss_canvas)
 
-        self.F1_fig = Figure(figsize=(4, 3), dpi=100)
-        ax2 = self.F1_fig.add_subplot(111)
-        y = np.cos(x)
-        ax2.plot(x, y, color='b')
-        ax2.set_xlabel('Epoch')
-        ax2.set_ylabel('F1')
-        ax2.set_title('F1 Score')
-        self.F1_canvas = FigureCanvas(self.F1_fig)
-        self.middle_layout.addWidget(self.F1_canvas)
+        # 创建F1分数图表
+        self.f1_fig = Figure(figsize=(4, 3), dpi=100)
+        self.f1_ax = self.f1_fig.add_subplot(111)
+        self.f1_ax.set_xlabel('Epoch')
+        self.f1_ax.set_ylabel('F1 Score')
+        self.f1_ax.set_title('F1 Score')
+        self.f1_ax.grid(True)
+        self.f1_canvas = FigureCanvas(self.f1_fig)
+        self.middle_layout.addWidget(self.f1_canvas)
 
         # 创建右侧容器
         self.right_container = QtWidgets.QWidget()
@@ -828,6 +841,41 @@ class TrainWidget(QtWidgets.QWidget):
         self.status_labels['elapsed_time']['value'].setText(time_info['elapsed'])
         self.status_labels['remaining_time']['value'].setText(time_info['remaining'])
         self.status_labels['avg_epoch_time']['value'].setText(time_info['avg_epoch'])
+
+    def update_plots(self, metrics):
+        """更新训练指标图表"""
+        try:
+            # 更新数据列表
+            self.epochs.append(metrics['epoch'])
+            self.loss_values.append(metrics['loss'])
+            self.f1_values.append(metrics['f1_score'])
+
+            # 清除旧图
+            self.loss_ax.clear()
+            self.f1_ax.clear()
+
+            # 重新绘制损失函数图
+            self.loss_ax.plot(self.epochs, self.loss_values, 'b-', label='Loss')
+            self.loss_ax.set_xlabel('Epoch')
+            self.loss_ax.set_ylabel('Loss')
+            self.loss_ax.set_title('Training Loss')
+            self.loss_ax.grid(True)
+            self.loss_ax.legend()
+
+            # 重新绘制F1分数图
+            self.f1_ax.plot(self.epochs, self.f1_values, 'r-', label='F1')
+            self.f1_ax.set_xlabel('Epoch')
+            self.f1_ax.set_ylabel('F1 Score')
+            self.f1_ax.set_title('F1 Score')
+            self.f1_ax.grid(True)
+            self.f1_ax.legend()
+
+            # 刷新画布
+            self.loss_canvas.draw()
+            self.f1_canvas.draw()
+
+        except Exception as e:
+            print(f"Error updating plots: {str(e)}")
 
 if __name__ == "__main__":
     import sys
