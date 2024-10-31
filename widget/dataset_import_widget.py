@@ -11,6 +11,9 @@ import xml.etree.ElementTree as ET
 import re
 import cv2
 import numpy as np
+import glob
+import shutil
+import random
 
 class DatasetPreviewWidget(QLabel):
     def __init__(self, parent=None):
@@ -144,7 +147,7 @@ class DatasetPreviewWidget(QLabel):
                 box_w = int(w * scale)
                 box_h = int(h * scale)
                 
-                print(f"标注框 {i+1}: 中心点=({x_center}, {y_center}), "
+                print(f"标注框 {i+1}: 中点=({x_center}, {y_center}), "
                       f"左上角=({x}, {y}), 尺寸=({w}, {h}), "
                       f"缩放后=({box_x}, {box_y}, {box_w}, {box_h})")
                 
@@ -588,6 +591,16 @@ class DatasetImportDialog(QDialog):
             self.progress_bar.setVisible(True)
             self.progress_bar.setValue(0)
             
+            # 验证数据集分割比例
+            total_split = (self.train_spin.value() + 
+                          self.val_spin.value() + 
+                          self.test_spin.value())
+            if total_split != 100:
+                raise ValueError(
+                    f"数据集分割比例错误\n当前设置：训练集 {self.train_spin.value()}%, "
+                    f"验证集 {self.val_spin.value()}%, 测试集 {self.test_spin.value()}%"
+                )
+
             # 准备数据集信息
             dataset_info = {
                 'path': self.dataset_info['path'],
@@ -596,35 +609,223 @@ class DatasetImportDialog(QDialog):
                     'train': self.train_spin.value() / 100,
                     'val': self.val_spin.value() / 100,
                     'test': self.test_spin.value() / 100
-                },
-                'stats': {
-                    'images': self.dataset_info['images'],
-                    'categories': self.dataset_info['categories'],
-                    'annotations': self.dataset_info['annotations']
                 }
             }
             
-            # 显示成功消息框，并在用户点击确定后发送信号并关闭对话框
-            msg_box = QMessageBox()
-            msg_box.setIcon(QMessageBox.Information)
-            msg_box.setText("数据集导入完成！")
-            msg_box.setWindowTitle("成功")
-            msg_box.setStandardButtons(QMessageBox.Ok)
+            # 实际处理数据集
+            processed_data = self.process_dataset(dataset_info)
+            if not processed_data:
+                raise Exception("数据集处理失败")
+                
+            # 更新dataset_info，添加处理后的数据信息
+            dataset_info.update(processed_data)
             
-            # 使用buttonClicked信号处理用户点击
-            def on_button_clicked(button):
-                if button == msg_box.button(QMessageBox.Ok):
-                    # 用户点击OK后才发送信号并关闭对话框
-                    self.dataset_imported.emit(dataset_info)
-                    self.accept()
-                    
-            msg_box.buttonClicked.connect(on_button_clicked)
-            msg_box.exec_()
+            # 显示成功消息
+            success_msg = QMessageBox(self)
+            success_msg.setIcon(QMessageBox.Information)
+            success_msg.setWindowTitle("导入成功")
+            success_msg.setText("数据集导入成功！")
+            success_msg.setInformativeText(
+                f"数据集已成功导入并处理完成：\n"
+                f"• 训练集：{processed_data['train_count']} 张图片\n"
+                f"• 验证集：{processed_data['val_count']} 张图片\n"
+                f"• 测试集：{processed_data['test_count']} 张图片"
+            )
+            success_msg.exec_()
+            
+            # 发送信号并关闭对话框
+            self.dataset_imported.emit(dataset_info)
+            self.accept()
+            
+        except FileNotFoundError as e:
+            error_msg = f"找不到文件或目录：{str(e)}\n\n解决方法：请检查文件路径是否正确，确保所需文件存在"
+            self.show_error_message("文件错误", error_msg)
+            
+        except PermissionError:
+            error_msg = "没有足够的权限访问文件或目录\n\n解决方法：请检查文件权限设置，或以管理员身份运行程序"
+            self.show_error_message("权限错误", error_msg)
+            
+        except ValueError as e:
+            error_msg = f"{str(e)}\n\n解决方法：请整分割比例，确保三个数据集的比例之和为100%"
+            self.show_error_message("参数错误", error_msg)
             
         except Exception as e:
-            QMessageBox.critical(self, "错误", f"导入数据集时发生错误：{str(e)}")
+            # 根据错误信息判断具体原因
+            error_msg = str(e).lower()
+            if "memory" in error_msg:
+                msg = "内存不足，无法处理数据集\n\n解决方法：请关闭其他程序释放内存，或减小数据集大小"
+            elif "disk space" in error_msg:
+                msg = "磁盘空间不足\n\n解决方法：请清理磁盘空间后重试"
+            elif "corrupted" in error_msg:
+                msg = "数据集文件已损坏\n\n解决方法：请检查数据集完整性，必要时重新下载或准备数据集"
+            else:
+                msg = f"处理数据集时发生错误：{str(e)}\n\n解决方法：请检查数据集格式是否正确，确保所有必需文件存在"
+            
+            self.show_error_message("处理错误", msg)
+            
         finally:
             self.progress_bar.setVisible(False)
+
+    def show_error_message(self, title, message):
+        """显示错误消息对话框"""
+        error_dialog = QMessageBox(self)
+        error_dialog.setIcon(QMessageBox.Critical)
+        error_dialog.setWindowTitle(title)
+        error_dialog.setText(message)
+        error_dialog.setStandardButtons(QMessageBox.Ok)
+        error_dialog.exec_()
+
+    def process_dataset(self, dataset_info):
+        """处理数据集，返回处理后的数据信息"""
+        try:
+            self.progress_bar.setValue(10)
+            format_type = dataset_info['format']
+            dataset_path = dataset_info['path']
+            
+            # 创建训练所需的目录结构
+            processed_path = os.path.join(dataset_path, 'processed')
+            os.makedirs(processed_path, exist_ok=True)
+            
+            # 根据不同格式处理数据
+            if format_type == 'YOLO':
+                return self.process_yolo_dataset(dataset_info, processed_path)
+            elif format_type == 'COCO':
+                return self.process_coco_dataset(dataset_info, processed_path)
+            elif format_type == 'VOC':
+                return self.process_voc_dataset(dataset_info, processed_path)
+            else:
+                raise Exception(f"不支持的数据集格式: {format_type}")
+                
+        except Exception as e:
+            print(f"处理数据集时出错: {str(e)}")
+            import traceback
+            traceback.print_exc()
+            return None
+
+    def process_yolo_dataset(self, dataset_info, processed_path):
+        """处理YOLO格式数据集"""
+        try:
+            self.progress_bar.setValue(20)
+            
+            # 检查数据集路径
+            images_dir = os.path.join(dataset_info['path'], 'images')
+            labels_dir = os.path.join(dataset_info['path'], 'labels')
+            
+            # 检查必要的目录
+            if not os.path.exists(images_dir):
+                raise Exception(
+                    f"找不到images目录：{images_dir}\n\n"
+                    f"请确保数据集目录结构如下：\n"
+                    f"dataset/\n"
+                    f"├── images/\n"
+                    f"└── labels/"
+                )
+            
+            if not os.path.exists(labels_dir):
+                raise Exception(
+                    f"找不到labels目录：{labels_dir}\n\n"
+                    f"请确保数据集目录结构如下：\n"
+                    f"dataset/\n"
+                    f"├── images/\n"
+                    f"└── labels/"
+                )
+            
+            # 递归搜索所有图片文件
+            image_files = []
+            for root, _, files in os.walk(images_dir):
+                for file in files:
+                    if file.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp')):
+                        image_files.append(os.path.join(root, file))
+                        
+            if not image_files:
+                raise Exception(
+                    f"在目录 {images_dir} 中未找到任何图片文件\n\n"
+                    f"支持的图片格式：.jpg, .jpeg, .png, .bmp\n"
+                    f"请确保：\n"
+                    f"1. images目录中包含图片文件\n"
+                    f"2. 图片使用支持的文件格式\n"
+                    f"3. 有权限访问这些文件"
+                )
+            
+            print(f"找到 {len(image_files)} 个图片文件")
+            
+            # 创建目标目录
+            processed_images_dir = os.path.join(processed_path, 'images')
+            processed_labels_dir = os.path.join(processed_path, 'labels')
+            os.makedirs(processed_images_dir, exist_ok=True)
+            os.makedirs(processed_labels_dir, exist_ok=True)
+            
+            # 根据比例分割数据集
+            train_ratio = dataset_info['split']['train']
+            val_ratio = dataset_info['split']['val']
+            
+            total_images = len(image_files)
+            train_size = int(total_images * train_ratio)
+            val_size = int(total_images * val_ratio)
+            
+            # 随机打乱文件列表
+            random.shuffle(image_files)
+            
+            # 分割数据集
+            train_files = image_files[:train_size]
+            val_files = image_files[train_size:train_size + val_size]
+            test_files = image_files[train_size + val_size:]
+            
+            # 复制文件到对应目录
+            for subset_name, subset_files in [
+                ('train', train_files),
+                ('val', val_files),
+                ('test', test_files)
+            ]:
+                subset_images_dir = os.path.join(processed_images_dir, subset_name)
+                subset_labels_dir = os.path.join(processed_labels_dir, subset_name)
+                os.makedirs(subset_images_dir, exist_ok=True)
+                os.makedirs(subset_labels_dir, exist_ok=True)
+                
+                for img_path in subset_files:
+                    # 复制图片
+                    shutil.copy2(img_path, subset_images_dir)
+                    
+                    # 复制对应的标签文件
+                    base_name = os.path.splitext(os.path.basename(img_path))[0]
+                    label_path = os.path.join(labels_dir, f'{base_name}.txt')
+                    if os.path.exists(label_path):
+                        shutil.copy2(label_path, subset_labels_dir)
+                        
+            return {
+                'processed_path': processed_path,
+                'train_count': len(train_files),
+                'val_count': len(val_files),
+                'test_count': len(test_files)
+            }
+                
+        except Exception as e:
+            if isinstance(e, NameError):
+                error_msg = (
+                    f"处理YOLO数据集时出错：程序内部错误\n\n"
+                    f"请联系开发人员修复此问题"
+                )
+            else:
+                error_msg = str(e)
+                if not ("找不到" in error_msg or "未找到" in error_msg):
+                    error_msg = (
+                        f"处理YOLO数据集时出错：{str(e)}\n\n"
+                        f"解决方法：\n"
+                        f"1. 检查数据集目录结构是否正确\n"
+                        f"2. 确保images和labels目录中有对应的文件\n"
+                        f"3. 验证文件权限和磁盘空间"
+                    )
+            raise Exception(error_msg)
+
+    def process_coco_dataset(self, dataset_info, processed_path):
+        """处理COCO格式数据集"""
+        # TODO: 实现COCO格式数据集的处理
+        pass
+
+    def process_voc_dataset(self, dataset_info, processed_path):
+        """处理VOC格式数据集"""
+        # TODO: 实现VOC格式数据集的处理
+        pass
 
     def on_format_changed(self):
         """当数据集格式改变时重新验证"""

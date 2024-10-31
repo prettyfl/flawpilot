@@ -1005,6 +1005,34 @@ class TrainWidget(QtWidgets.QWidget):
         self.iterations_input.setStyleSheet(style)
         self.learning_rate_input.setStyleSheet(style)
 
+    def set_dataset(self, dataset_info):
+        """设置数据集信息"""
+        try:
+            self.dataset_info = dataset_info
+            
+            # 更新界面显示
+            if hasattr(self, 'dataset_path_label'):
+                self.dataset_path_label.setText(f"数据集路径: {dataset_info['processed_path']}")
+                
+            # 更新数据集统计信息
+            if hasattr(self, 'dataset_stats_label'):
+                stats = (
+                    f"训练集: {dataset_info['train_count']} 张图片\n"
+                    f"验证集: {dataset_info['val_count']} 张图片\n"
+                    f"测试集: {dataset_info['test_count']} 张图片\n"
+                    f"类别数: {dataset_info['stats']['categories']}"
+                )
+                self.dataset_stats_label.setText(stats)
+                
+            # 启用训练相关控件
+            if hasattr(self, 'train_button'):
+                self.train_button.setEnabled(True)
+                
+        except Exception as e:
+            print(f"设置数据集信息时出错: {str(e)}")
+            import traceback
+            traceback.print_exc()
+
 if __name__ == "__main__":
     import sys
     app = QtWidgets.QApplication(sys.argv)

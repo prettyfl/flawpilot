@@ -196,8 +196,15 @@ class MainWindow(QMainWindow):
 
     def on_dataset_imported(self, dataset_info):
         """处理数据集导入完成后的操作"""
-        # 切换到训练窗口
-        self.show_train()
+        try:
+            # 更新训练窗口的数据集信息
+            self.train_view.set_dataset(dataset_info)
+            
+            # 切换到训练窗口
+            self.show_train()
+            
+        except Exception as e:
+            QMessageBox.critical(self, "错误", f"设置训练数据集时发生错误：{str(e)}")
 
 if __name__ == "__main__":
     import os
