@@ -21,7 +21,7 @@ from widget.help_widget import HelpWidget
 from qdarkstyle import load_stylesheet_pyqt5
 #from qt_material import apply_stylesheet
 
-RESOURCE_DIR = "C:/Users/pretty/Desktop/train-app/resource"
+RESOURCE_DIR = "./resource/"
 
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -211,7 +211,7 @@ if __name__ == "__main__":
     app = QApplication(sys.argv)
     # qdarktheme.setup_theme("light")
     # Apply the dark theme
-    app.setStyleSheet(load_stylesheet_pyqt5())
+    # app.setStyleSheet(load_stylesheet_pyqt5())
     window = MainWindow()
     window.show()
     sys.exit(app.exec_())
