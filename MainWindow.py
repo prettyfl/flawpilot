@@ -1,3 +1,4 @@
+#############################
 import qtpy
 import sys
 from PyQt5.QtWidgets import *
@@ -9,7 +10,7 @@ from widget.project_widget import ProjectWidget
 from widget.TukuWidget import TukuWidget
 from labelme.config import get_default_config
 from labelme.lable_widget import LableWidget
-from widget.dataset_widget import DatasetWidget
+from widget.dataset_import_widget import DatasetPreviewWidget, DatasetImportDialog
 from widget.train_widget import TrainWidget
 from widget.valid_widget import ValidWidget
 from widget.export_widget import ExportWidget
@@ -20,14 +21,14 @@ from widget.help_widget import HelpWidget
 from qdarkstyle import load_stylesheet_pyqt5
 #from qt_material import apply_stylesheet
 
-RESOURCE_DIR = "D:/WorkSpace/FlawPilot/resource/"
+RESOURCE_DIR = "C:/Users/pretty/Desktop/train-app/resource"
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
 
         self.setWindowTitle("智能检测训练平台")
-        self.setGeometry(100, 100, 1920, 1080)
+        self.setGeometry(100, 100, 1600, 900)
         self.setWindowIcon(QIcon(RESOURCE_DIR + "icons/ai_defect.svg"))
 
         # 创建导航条
@@ -61,8 +62,10 @@ class MainWindow(QMainWindow):
         self.train_view = TrainWidget()
         self.central_widget.addWidget(self.train_view)
 
-        self.dataset_view = DatasetWidget()
+        self.dataset_view = DatasetPreviewWidget()
         self.central_widget.addWidget(self.dataset_view)
+        self.dataset_import_dialog = DatasetImportDialog()
+        self.central_widget.addWidget(self.dataset_import_dialog)
 
         self.valid_view = ValidWidget()
         self.central_widget.addWidget(self.valid_view)
@@ -82,6 +85,9 @@ class MainWindow(QMainWindow):
         container = QWidget()
         container.setLayout(main_layout)
         self.setCentralWidget(container)
+
+        # 连接数据集导入完成信号
+        self.dataset_import_dialog.dataset_imported.connect(self.on_dataset_imported)
 
     def create_toolbar_buttons(self):
         self.project_button = QToolButton()
@@ -170,6 +176,7 @@ class MainWindow(QMainWindow):
 
     def show_dataset(self):
         self.central_widget.setCurrentWidget(self.dataset_view)
+        self.central_widget.setCurrentIndex(self.central_widget.indexOf(self.dataset_import_dialog))
 
     def show_valid(self):
         self.central_widget.setCurrentWidget(self.valid_view)
@@ -186,6 +193,11 @@ class MainWindow(QMainWindow):
     def show_help(self):
         self.help_widget = HelpWidget(self)
         self.help_widget.show(self.help_button)
+
+    def on_dataset_imported(self, dataset_info):
+        """处理数据集导入完成后的操作"""
+        # 切换到训练窗口
+        self.show_train()
 
 if __name__ == "__main__":
     import os

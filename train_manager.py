@@ -1,3 +1,4 @@
+#############################
 import torch
 import torch.nn as nn
 import torch.optim as optim
@@ -10,7 +11,8 @@ from ultralytics import YOLO
 import importlib.util
 import os
 import sys
-from ultralytics.data import build_dataloader, build_dataset
+from ultralytics.data import build_dataloader
+from ultralytics.data.dataset import YOLODataset
 from optimization_manager import OptimizationManager
 from data_aug_manager import DataAugManager
 from image_augmentation import ImageAugmentation
@@ -67,7 +69,7 @@ class TrainManager(QObject):
             # 假设数据集配置文件位于 'dataset/data.yaml'
             data_yaml_path = os.path.join('dataset', 'data.yaml')
             if os.path.exists(data_yaml_path):
-                dataset = build_dataset(data_yaml_path)
+                dataset = YOLODataset(data_yaml_path, task='detect')
                 return len(dataset)
             else:
                 print("Dataset not found. Using default value.")

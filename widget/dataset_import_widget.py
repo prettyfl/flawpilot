@@ -1,3 +1,4 @@
+#############################
 from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, 
                            QPushButton, QComboBox, QFileDialog, QProgressBar, 
                            QTableWidget, QTableWidgetItem, QMessageBox, 
@@ -603,11 +604,22 @@ class DatasetImportDialog(QDialog):
                 }
             }
             
-            # 发送导入完成信号
-            self.dataset_imported.emit(dataset_info)
+            # 显示成功消息框，并在用户点击确定后发送信号并关闭对话框
+            msg_box = QMessageBox()
+            msg_box.setIcon(QMessageBox.Information)
+            msg_box.setText("数据集导入完成！")
+            msg_box.setWindowTitle("成功")
+            msg_box.setStandardButtons(QMessageBox.Ok)
             
-            QMessageBox.information(self, "成功", "数据集导入完成！")
-            self.accept()
+            # 使用buttonClicked信号处理用户点击
+            def on_button_clicked(button):
+                if button == msg_box.button(QMessageBox.Ok):
+                    # 用户点击OK后才发送信号并关闭对话框
+                    self.dataset_imported.emit(dataset_info)
+                    self.accept()
+                    
+            msg_box.buttonClicked.connect(on_button_clicked)
+            msg_box.exec_()
             
         except Exception as e:
             QMessageBox.critical(self, "错误", f"导入数据集时发生错误：{str(e)}")
