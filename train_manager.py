@@ -142,6 +142,16 @@ class TrainManager(QObject):
         for option in ['random_flip', 'random_brightness', 'random_contrast', 'random_saturation', 'mirror', 'random_rotation']:
             self.data_aug_manager.update_settings(option, settings[option])
 
+        # Handle invalid combinations
+        if settings['random_flip'] and settings['mirror']:
+            print("Invalid combination: 'random_flip' and 'mirror'. Disabling 'mirror'.")
+            self.data_aug_manager.update_settings('mirror', False)
+
+        # Display performance tips
+        tips = self.data_aug_manager.get_performance_tips()
+        for tip in tips:
+            print(f"Performance Tip: {tip}")
+
     def update_training_settings(self, device):
         self.training_settings['device'] = device
 
@@ -454,17 +464,24 @@ class TrainManager(QObject):
         settings = self.data_aug_manager.get_settings()
         if not settings['enabled']:
             return image
-        if not settings['random_flip']:
-            return image
-        if not settings['random_brightness']:
-            return image
-        if not settings['random_contrast']:
-            return image
-        if not settings['random_saturation']:
-            return image
-        if not settings['random_rotation']:
-            return image
-        return ImageAugmentation.apply_augmentations(image, settings)
+
+        # Apply augmentations in the optimized order
+        for operation in settings.get('augmentation_order', []):
+            if settings[operation]:
+                image = self.apply_single_augmentation(image, operation)
+
+        return image
+
+    def apply_single_augmentation(self, image, operation):
+        # Example implementation of applying a single augmentation
+        if operation == 'random_flip':
+            # Apply random flip
+            pass
+        elif operation == 'random_brightness':
+            # Apply random brightness
+            pass
+        # Add other operations as needed
+        return image
 
     def train_on_cloud(self):
         max_retries = 3

@@ -1,7 +1,6 @@
 import sys
 import os
-from PyQt5 import QtCore, QtGui, QtWidgets
-import PyQt5.QtWidgets
+from PyQt5 import QtCore, QtWidgets
 from PyQt5.QtCore import Qt
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
