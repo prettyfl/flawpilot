@@ -133,6 +133,14 @@ class TrainWidget(QtWidgets.QWidget):
         # 添加输入验证器
         self.setup_input_validators()
 
+        # 添加数据集导入对话框的引用
+        self.dataset_import_dialog = None
+        
+        # 初始时禁用训练按钮
+        self.start_train_button.setEnabled(False)
+        self.on_stop_button.setEnabled(False)
+        self.on_resume_button.setEnabled(False)
+
     def setupUi(self):
         self.setObjectName("TrainWidget")
         self.resize(1280, 800)
@@ -488,7 +496,64 @@ class TrainWidget(QtWidgets.QWidget):
             self.input_height.setEnabled(True)
 
     def on_train_button_clicked(self):
-        QtWidgets.QMessageBox.information(self, "Training Started", "Training process has been started.")
+        """处理训练按钮点击事件"""
+        try:
+            # 检查是否已导入数据集
+            if not hasattr(self.train_manager, 'dataset_info') or not self.train_manager.dataset_info:
+                QtWidgets.QMessageBox.warning(
+                    self,
+                    "警告",
+                    "请先导入数据集再开始训练。"
+                )
+                return
+            
+            # 收集训练参数
+            training_params = self.collect_training_params()
+            
+            # 更新训练管理器的参数
+            self.training_manager.update_training_params(training_params)
+            
+            # 开始训练
+            self.training_manager.start_training()
+            
+            # 更新UI状态
+            self.lock_training_ui()
+            QtWidgets.QMessageBox.information(
+                self,
+                "训练开始",
+                "训练过程已启动。"
+            )
+            
+        except Exception as e:
+            QtWidgets.QMessageBox.critical(
+                self,
+                "错误",
+                f"启动训练时发生错误：{str(e)}"
+            )
+
+    def collect_training_params(self):
+        """收集训练参数"""
+        return {
+            'model': self.cmbModelSelection.currentText(),
+            'backbone': self.cmbBackboneSelection.currentText(),
+            'batch_size': int(self.batch_size_input.text() or "32"),
+            'epochs': int(self.epochs_input.text() or "100"),
+            'learning_rate': float(self.learning_rate_input.text() or "0.001"),
+            'optimizer': self.cmbOptimizerSelection.currentText(),
+            'device': self.cmbDeviceSelection.currentText(),
+            'image_size': {
+                'channels': int(self.input_channel.text() or "3"),
+                'width': int(self.input_width.text() or "416"),
+                'height': int(self.input_height.text() or "416")
+            },
+            'data_augmentation': {
+                'enabled': self.data_augmentation_checkbox.isChecked(),
+                'options': {
+                    name: checkbox.isChecked() 
+                    for name, (_, checkbox) in self.aug_options.items()
+                }
+            }
+        }
 
     def on_stop_button_clicked(self):
         QtWidgets.QMessageBox.information(self, "Stop Training", "Training process has been stopped.")
@@ -555,6 +620,10 @@ class TrainWidget(QtWidgets.QWidget):
 
         # 连接训练状态更新信号
         self.training_manager.training_progress_updated.connect(self.update_training_status)
+
+        # 添加数据集导入信号的连接
+        if hasattr(self, 'dataset_import_dialog') and self.dataset_import_dialog:
+            self.dataset_import_dialog.dataset_imported.connect(self.on_dataset_imported)
 
     def updateModelConfig(self):
         model = self.cmbModelSelection.currentText()
@@ -1020,18 +1089,64 @@ class TrainWidget(QtWidgets.QWidget):
                     f"训练集: {dataset_info['train_count']} 张图片\n"
                     f"验证集: {dataset_info['val_count']} 张图片\n"
                     f"测试集: {dataset_info['test_count']} 张图片\n"
-                    f"类别数: {dataset_info['stats']['categories']}"
+                    f"类别数: {dataset_info.get('stats', {}).get('categories', 'N/A')}"
                 )
                 self.dataset_stats_label.setText(stats)
-                
-            # 启用训练相关控件
-            if hasattr(self, 'train_button'):
-                self.train_button.setEnabled(True)
-                
+            
+            # 启用训练按钮
+            self.start_train_button.setEnabled(True)
+            self.on_stop_button.setEnabled(False)
+            self.on_resume_button.setEnabled(False)
+            
+            print("数据集信息已更新，训练按钮已启用")
+            
         except Exception as e:
             print(f"设置数据集信息时出错: {str(e)}")
             import traceback
             traceback.print_exc()
+
+    def on_dataset_imported(self, dataset_info):
+        """处理数据集导入完成的回调"""
+        try:
+            print("正在处理导入的数据集...")
+            print(f"接收到的数据集信息: {dataset_info}")  # 添加日志
+            
+            if not dataset_info:
+                raise ValueError("数据集信息为空")
+                
+            # 确保数据集信息包含必要的字段
+            required_fields = ['processed_path', 'train_count', 'val_count', 'test_count']
+            missing_fields = [field for field in required_fields if field not in dataset_info]
+            if missing_fields:
+                raise ValueError(f"数据集信息缺少必要字段: {missing_fields}")
+            
+            # 更新训练管理器的数据集信息
+            self.train_manager.set_dataset(dataset_info)
+            
+            # 更新训练参数
+            self.training_manager.update_dataset_info(dataset_info)
+            
+            # 更新界面显示和启用训练按钮
+            self.set_dataset(dataset_info)
+            
+            # 更新总图片数量
+            self.total_images = dataset_info['train_count'] + dataset_info['val_count'] + dataset_info['test_count']
+            
+            # 启用训练按钮
+            self.start_train_button.setEnabled(True)
+            
+            print("数据集处理完成，可以开始训练")
+            print(f"总图片数量: {self.total_images}")
+            
+        except Exception as e:
+            print(f"处理数据集时出错: {str(e)}")
+            import traceback
+            traceback.print_exc()
+            QtWidgets.QMessageBox.critical(
+                self,
+                "错误",
+                f"设置数据集时发生错误：{str(e)}\n请检查数据集格式是否正确。"
+            )
 
 if __name__ == "__main__":
     import sys

@@ -705,9 +705,10 @@ class DatasetImportDialog(QDialog):
     def process_yolo_dataset(self, dataset_info, processed_path):
         """处理YOLO格式数据集"""
         try:
-            self.progress_bar.setValue(20)
+            # 初始化进度 - 10%
+            self.progress_bar.setValue(10)
             
-            # 检查数据集路径
+            # 验证目录结构 - 20%
             images_dir = os.path.join(dataset_info['path'], 'images')
             labels_dir = os.path.join(dataset_info['path'], 'labels')
             
@@ -730,13 +731,15 @@ class DatasetImportDialog(QDialog):
                     f"└── labels/"
                 )
             
-            # 递归搜索所有图片文件
+            self.progress_bar.setValue(20)
+            
+            # 搜索图片文件 - 30%
             image_files = []
             for root, _, files in os.walk(images_dir):
                 for file in files:
                     if file.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp')):
                         image_files.append(os.path.join(root, file))
-                        
+            
             if not image_files:
                 raise Exception(
                     f"在目录 {images_dir} 中未找到任何图片文件\n\n"
@@ -747,15 +750,17 @@ class DatasetImportDialog(QDialog):
                     f"3. 有权限访问这些文件"
                 )
             
-            print(f"找到 {len(image_files)} 个图片文件")
+            self.progress_bar.setValue(30)
             
-            # 创建目标目录
+            # 创建目标目录 - 40%
             processed_images_dir = os.path.join(processed_path, 'images')
             processed_labels_dir = os.path.join(processed_path, 'labels')
             os.makedirs(processed_images_dir, exist_ok=True)
             os.makedirs(processed_labels_dir, exist_ok=True)
             
-            # 根据比例分割数据集
+            self.progress_bar.setValue(40)
+            
+            # 分割数据集 - 50%
             train_ratio = dataset_info['split']['train']
             val_ratio = dataset_info['split']['val']
             
@@ -771,12 +776,16 @@ class DatasetImportDialog(QDialog):
             val_files = image_files[train_size:train_size + val_size]
             test_files = image_files[train_size + val_size:]
             
-            # 复制文件到对应目录
-            for subset_name, subset_files in [
-                ('train', train_files),
-                ('val', val_files),
-                ('test', test_files)
-            ]:
+            self.progress_bar.setValue(50)
+            
+            # 复制文件到对应目录 - 60-90%
+            subsets = [
+                ('train', train_files, 60),
+                ('val', val_files, 75),
+                ('test', test_files, 90)
+            ]
+            
+            for subset_name, subset_files, progress in subsets:
                 subset_images_dir = os.path.join(processed_images_dir, subset_name)
                 subset_labels_dir = os.path.join(processed_labels_dir, subset_name)
                 os.makedirs(subset_images_dir, exist_ok=True)
@@ -791,13 +800,26 @@ class DatasetImportDialog(QDialog):
                     label_path = os.path.join(labels_dir, f'{base_name}.txt')
                     if os.path.exists(label_path):
                         shutil.copy2(label_path, subset_labels_dir)
-                        
-            return {
+                
+                self.progress_bar.setValue(progress)
+            
+            # 完成处理 - 100%
+            self.progress_bar.setValue(100)
+            
+            result = {
                 'processed_path': processed_path,
                 'train_count': len(train_files),
                 'val_count': len(val_files),
-                'test_count': len(test_files)
+                'test_count': len(test_files),
+                'format': 'YOLO',
+                'stats': {
+                    'images': len(image_files),
+                    'categories': self.get_category_count(labels_dir),  # 需要实现此方法
+                }
             }
+            
+            print(f"处理完成，返回数据集信息: {result}")  # 添加日志
+            return result
                 
         except Exception as e:
             if isinstance(e, NameError):
@@ -816,6 +838,21 @@ class DatasetImportDialog(QDialog):
                         f"3. 验证文件权限和磁盘空间"
                     )
             raise Exception(error_msg)
+
+    def get_category_count(self, labels_dir):
+        """统计标签文件中的类别数量"""
+        categories = set()
+        for root, _, files in os.walk(labels_dir):
+            for file in files:
+                if file.endswith('.txt'):
+                    with open(os.path.join(root, file), 'r') as f:
+                        for line in f:
+                            try:
+                                class_id = int(line.strip().split()[0])
+                                categories.add(class_id)
+                            except:
+                                continue
+        return len(categories)
 
     def process_coco_dataset(self, dataset_info, processed_path):
         """处理COCO格式数据集"""
@@ -878,6 +915,41 @@ class DatasetImportDialog(QDialog):
             import traceback
             traceback.print_exc()
             QMessageBox.warning(self, "预览错误", f"无法预览图片: {str(e)}")
+
+    def accept(self):
+        """确认导入"""
+        try:
+            if not hasattr(self, 'dataset_info') or not self.dataset_info:
+                raise ValueError("未选择数据集")
+                
+            # 处理数据集
+            processed_path = os.path.join(self.dataset_info['path'], 'processed')
+            
+            if self.dataset_info['format'] == 'YOLO':
+                result = self.process_yolo_dataset(self.dataset_info, processed_path)
+            elif self.dataset_info['format'] == 'COCO':
+                result = self.process_coco_dataset(self.dataset_info, processed_path)
+            elif self.dataset_info['format'] == 'VOC':
+                result = self.process_voc_dataset(self.dataset_info, processed_path)
+                
+            # 发送数据集导入完成信号
+            print(f"发送数据集导入完成信号，数据: {result}")  # 添加日志
+            self.dataset_imported.emit(result)
+            
+            # 显示成功消息
+            QMessageBox.information(
+                self,
+                "导入成功",
+                f"数据集已成功导入！\n"
+                f"训练集：{result['train_count']} 张图片\n"
+                f"验证集：{result['val_count']} 张图片\n"
+                f"测试集：{result['test_count']} 张图片"
+            )
+            
+            super().accept()
+            
+        except Exception as e:
+            QMessageBox.critical(self, "错误", str(e))
 
 # 在文件末尾加以下代码
 if __name__ == "__main__":
