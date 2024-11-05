@@ -2,7 +2,7 @@
 from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, 
                            QPushButton, QComboBox, QFileDialog, QProgressBar, 
                            QTableWidget, QTableWidgetItem, QMessageBox, 
-                           QGroupBox, QSpinBox, QListWidget)
+                           QGroupBox, QSpinBox, QListWidget, QCheckBox, QWidget)
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QPixmap, QPainter, QPen, QColor, QImage
 import os
@@ -225,7 +225,20 @@ class DatasetImportDialog(QDialog):
         
         # 数据集分割设置
         split_group = QGroupBox("数据集分割")
-        split_layout = QHBoxLayout()
+        split_layout = QVBoxLayout()  # 改为垂直布局
+        
+        # 添加是否需要分割的选项
+        split_option_layout = QHBoxLayout()
+        self.split_checkbox = QCheckBox("重新划分数据集")
+        self.split_checkbox.setChecked(False)  # 默认不重新划分
+        self.split_checkbox.stateChanged.connect(self.on_split_checkbox_changed)
+        split_option_layout.addWidget(self.split_checkbox)
+        split_option_layout.addStretch()
+        split_layout.addLayout(split_option_layout)
+        
+        # 分割比例设置（放在新的水平布局中）
+        self.split_ratio_widget = QWidget()
+        ratio_layout = QHBoxLayout()
         
         # 训练集比例
         train_layout = QHBoxLayout()
@@ -262,9 +275,16 @@ class DatasetImportDialog(QDialog):
         self.val_spin.valueChanged.connect(self.update_split_values)
         self.test_spin.valueChanged.connect(self.update_split_values)
         
-        split_layout.addLayout(train_layout)
-        split_layout.addLayout(val_layout)
-        split_layout.addLayout(test_layout)
+        ratio_layout.addLayout(train_layout)
+        ratio_layout.addLayout(val_layout)
+        ratio_layout.addLayout(test_layout)
+        
+        self.split_ratio_widget.setLayout(ratio_layout)
+        split_layout.addWidget(self.split_ratio_widget)
+        
+        # 初始化禁用分割比例设置
+        self.split_ratio_widget.setEnabled(False)
+        
         split_group.setLayout(split_layout)
         left_layout.addWidget(split_group)
         
@@ -686,6 +706,9 @@ class DatasetImportDialog(QDialog):
             processed_path = os.path.join(dataset_path, 'processed')
             os.makedirs(processed_path, exist_ok=True)
             
+            # 添加是否需要重新分割的标志
+            dataset_info['need_split'] = self.split_checkbox.isChecked()
+            
             # 根据不同格式处理数据
             if format_type == 'YOLO':
                 return self.process_yolo_dataset(dataset_info, processed_path)
@@ -761,20 +784,27 @@ class DatasetImportDialog(QDialog):
             self.progress_bar.setValue(40)
             
             # 分割数据集 - 50%
-            train_ratio = dataset_info['split']['train']
-            val_ratio = dataset_info['split']['val']
-            
-            total_images = len(image_files)
-            train_size = int(total_images * train_ratio)
-            val_size = int(total_images * val_ratio)
-            
-            # 随机打乱文件列表
-            random.shuffle(image_files)
-            
-            # 分割数据集
-            train_files = image_files[:train_size]
-            val_files = image_files[train_size:train_size + val_size]
-            test_files = image_files[train_size + val_size:]
+            if dataset_info['need_split']:
+                # 执行原有的分割逻辑
+                train_ratio = dataset_info['split']['train']
+                val_ratio = dataset_info['split']['val']
+                
+                total_images = len(image_files)
+                train_size = int(total_images * train_ratio)
+                val_size = int(total_images * val_ratio)
+                
+                # 随机打乱文件列表
+                random.shuffle(image_files)
+                
+                # 分割数据集
+                train_files = image_files[:train_size]
+                val_files = image_files[train_size:train_size + val_size]
+                test_files = image_files[train_size + val_size:]
+            else:
+                # 使用现有的数据集结构
+                train_files = [f for f in image_files if '/train/' in f.replace('\\', '/')]
+                val_files = [f for f in image_files if '/val/' in f.replace('\\', '/')]
+                test_files = [f for f in image_files if '/test/' in f.replace('\\', '/')]
             
             self.progress_bar.setValue(50)
             
@@ -950,6 +980,10 @@ class DatasetImportDialog(QDialog):
             
         except Exception as e:
             QMessageBox.critical(self, "错误", str(e))
+
+    def on_split_checkbox_changed(self, state):
+        """处理分割选项复选框状态改变"""
+        self.split_ratio_widget.setEnabled(state == Qt.Checked)
 
 # 在文件末尾加以下代码
 if __name__ == "__main__":

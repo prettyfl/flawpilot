@@ -110,8 +110,8 @@ class TrainWidget(QtWidgets.QWidget):
         self.total_images = getattr(self.train_manager, 'total_images', 1000)
         
         self.using_mock_data = self.total_images == 1000  # 假设1000是默认值
-        if self.using_mock_data:
-            QMessageBox.information(self, "使用模拟数据", "未找到实际数据集，将使用模拟数据进行训练。")
+        # if self.using_mock_data:
+        #     QMessageBox.information(self, "使用模拟数据", "未找到实际数据集，将使用模拟数据进行训练。")
 
         self.ssh_client = None
 
