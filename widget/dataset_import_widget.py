@@ -755,37 +755,31 @@ class DatasetImportDialog(QDialog):
                 )
             
             self.progress_bar.setValue(20)
-            
-            # 搜索图片文件 - 30%
-            image_files = []
-            for root, _, files in os.walk(images_dir):
-                for file in files:
-                    if file.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp')):
-                        image_files.append(os.path.join(root, file))
-            
-            if not image_files:
-                raise Exception(
-                    f"在目录 {images_dir} 中未找到任何图片文件\n\n"
-                    f"支持的图片格式：.jpg, .jpeg, .png, .bmp\n"
-                    f"请确保：\n"
-                    f"1. images目录中包含图片文件\n"
-                    f"2. 图片使用支持的文件格式\n"
-                    f"3. 有权限访问这些文件"
-                )
-            
-            self.progress_bar.setValue(30)
-            
-            # 创建目标目录 - 40%
+
+            # 创建目标目录 - 30%
             processed_images_dir = os.path.join(processed_path, 'images')
             processed_labels_dir = os.path.join(processed_path, 'labels')
             os.makedirs(processed_images_dir, exist_ok=True)
             os.makedirs(processed_labels_dir, exist_ok=True)
             
-            self.progress_bar.setValue(40)
-            
-            # 分割数据集 - 50%
+            self.progress_bar.setValue(30)
+
+            # 根据是否需要分割选择不同的处理方式
             if dataset_info['need_split']:
-                # 执行原有的分割逻辑
+                # 搜索所有图片文件
+                image_files = []
+                for root, _, files in os.walk(images_dir):
+                    for file in files:
+                        if file.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp')):
+                            image_files.append(os.path.join(root, file))
+                
+                if not image_files:
+                    raise Exception(
+                        f"在目录 {images_dir} 中未找到任何图片文件\n\n"
+                        f"支持的图片格式：.jpg, .jpeg, .png, .bmp"
+                    )
+
+                # 执行分割逻辑
                 train_ratio = dataset_info['split']['train']
                 val_ratio = dataset_info['split']['val']
                 
@@ -800,12 +794,37 @@ class DatasetImportDialog(QDialog):
                 train_files = image_files[:train_size]
                 val_files = image_files[train_size:train_size + val_size]
                 test_files = image_files[train_size + val_size:]
+                
             else:
                 # 使用现有的数据集结构
-                train_files = [f for f in image_files if '/train/' in f.replace('\\', '/')]
-                val_files = [f for f in image_files if '/val/' in f.replace('\\', '/')]
-                test_files = [f for f in image_files if '/test/' in f.replace('\\', '/')]
-            
+                train_dir = os.path.join(images_dir, 'train')
+                val_dir = os.path.join(images_dir, 'val')
+                test_dir = os.path.join(images_dir, 'test')
+                
+                # 检查必要的目录
+                if not all(os.path.exists(d) for d in [train_dir, val_dir, test_dir]):
+                    raise Exception(
+                        "未找到完整的数据集分割目录结构。\n"
+                        "请确保数据集包含以下目录结构：\n"
+                        "dataset/\n"
+                        "├── images/\n"
+                        "│   ├── train/\n"
+                        "│   ├── val/\n"
+                        "│   └── test/\n"
+                        "└── labels/\n"
+                        "    ├── train/\n"
+                        "    ├── val/\n"
+                        "    └── test/\n"
+                    )
+                
+                # 获取各子目录下的图片文件
+                train_files = [os.path.join(train_dir, f) for f in os.listdir(train_dir)
+                             if f.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp'))]
+                val_files = [os.path.join(val_dir, f) for f in os.listdir(val_dir)
+                            if f.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp'))]
+                test_files = [os.path.join(test_dir, f) for f in os.listdir(test_dir)
+                             if f.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp'))]
+
             self.progress_bar.setValue(50)
             
             # 复制文件到对应目录 - 60-90%
@@ -825,11 +844,38 @@ class DatasetImportDialog(QDialog):
                     # 复制图片
                     shutil.copy2(img_path, subset_images_dir)
                     
-                    # 复制对应的标签文件
+                    # 获取图片文件名（不含扩展名）和相对路径
                     base_name = os.path.splitext(os.path.basename(img_path))[0]
-                    label_path = os.path.join(labels_dir, f'{base_name}.txt')
+                    
+                    # 根据是否需要分割选择不同的标签文件路径
+                    if dataset_info['need_split']:
+                        # 如果是重新分割，直接从labels目录获取标签文件
+                        label_path = os.path.join(labels_dir, f'{base_name}.txt')
+                        if not os.path.exists(label_path):
+                            # 尝试从子目录中查找
+                            for subdir in ['train', 'val', 'test']:
+                                temp_path = os.path.join(labels_dir, subdir, f'{base_name}.txt')
+                                if os.path.exists(temp_path):
+                                    label_path = temp_path
+                                    break
+                    else:
+                        # 如果使用现有分割，从对应的子目录获取标签文件
+                        label_path = os.path.join(labels_dir, subset_name, f'{base_name}.txt')
+                        if not os.path.exists(label_path):
+                            # 尝试从根目录获取
+                            root_label_path = os.path.join(labels_dir, f'{base_name}.txt')
+                            if os.path.exists(root_label_path):
+                                label_path = root_label_path
+                
                     if os.path.exists(label_path):
-                        shutil.copy2(label_path, subset_labels_dir)
+                        try:
+                            shutil.copy2(label_path, subset_labels_dir)
+                            print(f"成功复制标签文件: {label_path} -> {subset_labels_dir}")
+                        except Exception as e:
+                            print(f"复制标签文件时出错 {label_path}: {str(e)}")
+                    else:
+                        print(f"警告：找不到图片 {img_path} 对应的标签文件")
+                        print(f"尝试查找的路径: {label_path}")
                 
                 self.progress_bar.setValue(progress)
             
@@ -843,30 +889,24 @@ class DatasetImportDialog(QDialog):
                 'test_count': len(test_files),
                 'format': 'YOLO',
                 'stats': {
-                    'images': len(image_files),
-                    'categories': self.get_category_count(labels_dir),  # 需要实现此方法
+                    'images': len(train_files) + len(val_files) + len(test_files),
+                    'categories': self.get_category_count(labels_dir)
                 }
             }
             
-            print(f"处理完成，返回数据集信息: {result}")  # 添加日志
+            print(f"处理完成，返回数据集信息: {result}")
             return result
                 
         except Exception as e:
-            if isinstance(e, NameError):
+            error_msg = str(e)
+            if not ("找不到" in error_msg or "未找到" in error_msg):
                 error_msg = (
-                    f"处理YOLO数据集时出错：程序内部错误\n\n"
-                    f"请联系开发人员修复此问题"
+                    f"处理YOLO数据集时出错：{str(e)}\n\n"
+                    f"解决方法：\n"
+                    f"1. 检查数据集目录结构是否正确\n"
+                    f"2. 确保images和labels目录中有对应的文件\n"
+                    f"3. 验证文件权限和磁盘空间"
                 )
-            else:
-                error_msg = str(e)
-                if not ("找不到" in error_msg or "未找到" in error_msg):
-                    error_msg = (
-                        f"处理YOLO数据集时出错：{str(e)}\n\n"
-                        f"解决方法：\n"
-                        f"1. 检查数据集目录结构是否正确\n"
-                        f"2. 确保images和labels目录中有对应的文件\n"
-                        f"3. 验证文件权限和磁盘空间"
-                    )
             raise Exception(error_msg)
 
     def get_category_count(self, labels_dir):
