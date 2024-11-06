@@ -63,6 +63,23 @@ class TrainManager(QObject):
         self.total_pause_time = 0
         self.last_update_time = None
         self.epoch_times = []  # 用于存储每个epoch的耗时
+        self._dataset_info = None  # 使用私有属性存储数据集信息
+
+    @property
+    def dataset_info(self):
+        """获取数据集信息"""
+        return self._dataset_info
+
+    @dataset_info.setter
+    def dataset_info(self, value):
+        """设置数据集信息"""
+        print(f"设置 TrainManager 数据集信息: {value}")
+        self._dataset_info = value
+
+    def set_dataset_info(self, dataset_info):
+        """设置数据集信息的方法"""
+        print(f"通过方法设置 TrainManager 数据集信息: {dataset_info}")
+        self._dataset_info = dataset_info
 
     def _get_total_images(self):
         try:

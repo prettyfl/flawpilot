@@ -141,6 +141,9 @@ class TrainWidget(QtWidgets.QWidget):
         self.on_stop_button.setEnabled(False)
         self.on_resume_button.setEnabled(False)
 
+        # 添加数据集信息属性
+        self.dataset_info = None
+
     def setupUi(self):
         self.setObjectName("TrainWidget")
         self.resize(1280, 800)
@@ -500,6 +503,7 @@ class TrainWidget(QtWidgets.QWidget):
         try:
             # 检查是否已导入数据集
             if not hasattr(self.train_manager, 'dataset_info') or not self.train_manager.dataset_info:
+                print("训练管理器数据集状态:", getattr(self.train_manager, 'dataset_info', None))
                 QtWidgets.QMessageBox.warning(
                     self,
                     "警告",
@@ -507,8 +511,11 @@ class TrainWidget(QtWidgets.QWidget):
                 )
                 return
             
+            print(f"开始训练，使用数据集: {self.train_manager.dataset_info}")
+            
             # 收集训练参数
             training_params = self.collect_training_params()
+            print(f"训练参数: {training_params}")
             
             # 更新训练管理器的参数
             self.training_manager.update_training_params(training_params)
@@ -525,6 +532,9 @@ class TrainWidget(QtWidgets.QWidget):
             )
             
         except Exception as e:
+            print(f"启动训练时出错: {str(e)}")
+            import traceback
+            traceback.print_exc()
             QtWidgets.QMessageBox.critical(
                 self,
                 "错误",
@@ -1077,12 +1087,25 @@ class TrainWidget(QtWidgets.QWidget):
     def set_dataset(self, dataset_info):
         """设置数据集信息"""
         try:
+            print("\n开始设置数据集信息...")
             self.dataset_info = dataset_info
+            
+            # 直接设置 train_manager 的数据集信息
+            if hasattr(self.train_manager, 'set_dataset_info'):
+                self.train_manager.set_dataset_info(dataset_info)
+            else:
+                self.train_manager.dataset_info = dataset_info
+            print(f"Train Manager 数据集状态: {getattr(self.train_manager, 'dataset_info', None)}")
+            
+            # 更新训练管理器
+            if hasattr(self.training_manager, 'set_dataset_info'):
+                self.training_manager.set_dataset_info(dataset_info)
+            print(f"Training Manager 数据集状态: {getattr(self.training_manager, 'dataset_info', None)}")
             
             # 更新界面显示
             if hasattr(self, 'dataset_path_label'):
                 self.dataset_path_label.setText(f"数据集路径: {dataset_info['processed_path']}")
-                
+            
             # 更新数据集统计信息
             if hasattr(self, 'dataset_stats_label'):
                 stats = (
@@ -1092,6 +1115,11 @@ class TrainWidget(QtWidgets.QWidget):
                     f"类别数: {dataset_info.get('stats', {}).get('categories', 'N/A')}"
                 )
                 self.dataset_stats_label.setText(stats)
+            
+            # 更新总图片数量
+            self.total_images = (dataset_info['train_count'] + 
+                               dataset_info['val_count'] + 
+                               dataset_info['test_count'])
             
             # 启用训练按钮
             self.start_train_button.setEnabled(True)
@@ -1121,19 +1149,26 @@ class TrainWidget(QtWidgets.QWidget):
                 raise ValueError(f"数据集信息缺少必要字段: {missing_fields}")
             
             # 更新训练管理器的数据集信息
-            self.train_manager.set_dataset(dataset_info)
+            if hasattr(self, 'train_manager'):  # 确保 train_manager 存在
+                self.train_manager.dataset_info = dataset_info  # 直接设置属性
+                print(f"已更新 train_manager 的数据集信息: {self.train_manager.dataset_info}")
             
             # 更新训练参数
-            self.training_manager.update_dataset_info(dataset_info)
+            if hasattr(self, 'training_manager'):  # 确保 training_manager 存在
+                self.training_manager.update_dataset_info(dataset_info)
+                print("已更新 training_manager 的数据集信息")
             
             # 更新界面显示和启用训练按钮
             self.set_dataset(dataset_info)
             
             # 更新总图片数量
             self.total_images = dataset_info['train_count'] + dataset_info['val_count'] + dataset_info['test_count']
+            print(f"更新总图片数量: {self.total_images}")
             
             # 启用训练按钮
-            self.start_train_button.setEnabled(True)
+            if hasattr(self, 'start_train_button'):  # 确保按钮存在
+                self.start_train_button.setEnabled(True)
+                print("已启用训练按钮")
             
             print("数据集处理完成，可以开始训练")
             print(f"总图片数量: {self.total_images}")

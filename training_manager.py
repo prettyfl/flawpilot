@@ -19,6 +19,7 @@ class TrainingManager(QObject):
     def __init__(self, train_manager):
         super().__init__()  # 确保调用父类的__init__
         self.train_manager = train_manager
+        self._dataset_info = None
         self.is_training = False
         self.is_paused = False
 
@@ -48,6 +49,22 @@ class TrainingManager(QObject):
             'loss_values': [],
             'f1_scores': []
         }
+
+    @property
+    def dataset_info(self):
+        """获取数据集信息"""
+        return self._dataset_info
+
+    @dataset_info.setter
+    def dataset_info(self, value):
+        """设置数据集信息"""
+        print(f"设置 TrainingManager 数据集信息: {value}")
+        self._dataset_info = value
+
+    def set_dataset_info(self, dataset_info):
+        """设置数据集信息的方法"""
+        print(f"通过方法设置 TrainingManager 数据集信息: {dataset_info}")
+        self._dataset_info = dataset_info
 
     def start_training(self):
         if self.is_training and not self.is_paused:

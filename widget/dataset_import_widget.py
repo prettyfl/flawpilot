@@ -625,6 +625,7 @@ class DatasetImportDialog(QDialog):
             dataset_info = {
                 'path': self.dataset_info['path'],
                 'format': self.format_combo.currentText(),
+                'need_split': self.split_checkbox.isChecked(),
                 'split': {
                     'train': self.train_spin.value() / 100,
                     'val': self.val_spin.value() / 100,
@@ -764,8 +765,12 @@ class DatasetImportDialog(QDialog):
             
             self.progress_bar.setValue(30)
 
-            # 根据是否需要分割选择不同的处理方式
-            if dataset_info['need_split']:
+            # 如果不存在，从 self.split_checkbox 控件中获取当前状态（通常是布尔值），并将其添加到 dataset_info 字典中。
+            if 'need_split' not in dataset_info:
+                dataset_info['need_split'] = self.split_checkbox.isChecked()
+
+            # 使用 get 方法从 dataset_info 字典中获取 need_split 键的值。如果键不存在，默认值为 False。
+            if dataset_info.get('need_split', False):  
                 # 搜索所有图片文件
                 image_files = []
                 for root, _, files in os.walk(images_dir):
@@ -870,7 +875,7 @@ class DatasetImportDialog(QDialog):
                     if os.path.exists(label_path):
                         try:
                             shutil.copy2(label_path, subset_labels_dir)
-                            print(f"成功复制标签文件: {label_path} -> {subset_labels_dir}")
+                            # print(f"成功复制标签文件: {label_path} -> {subset_labels_dir}")
                         except Exception as e:
                             print(f"复制标签文件时出错 {label_path}: {str(e)}")
                     else:
