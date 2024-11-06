@@ -22,6 +22,7 @@ class TrainingManager(QObject):
         self._dataset_info = None
         self.is_training = False
         self.is_paused = False
+        self.training_params = {}  # 添加训练参数存储
 
         # 连接train_manager的信号
         if hasattr(self.train_manager, 'time_updated'):
@@ -153,34 +154,43 @@ class TrainingManager(QObject):
 
     def _handle_status_update(self, status):
         """处理训练状态更新信号"""
-        formatted_status = {
-            'epoch': f"{status['epoch']}/{status['total_epochs']}",
-            'iteration': f"{status['iteration']}/{status['total_iterations']}",
-            'learning_rate': f"{status['learning_rate']:.6f}",
-            'loss': f"{status['loss']:.4f}"
-        }
-        
-        # 发送训练状态更新
-        self.training_status_updated.emit(formatted_status)
-        
-        # 计算并发送指标更新
-        metrics = {
-            'epoch': status['epoch'],
-            'loss': status['loss'],
-            'f1_score': self._calculate_f1_score()  # 添加F1分数计算
-        }
-        self.metrics_updated.emit(metrics)
+        try:
+            # 从训练参数中获取总epochs数
+            total_epochs = self.training_params.get('epochs', 100)
+            
+            formatted_status = {
+                'epoch': f"{status.get('epoch', 0)}/{total_epochs}",
+                'iteration': f"{status.get('iteration', 0)}/{status.get('total_iterations', '-')}",
+                'learning_rate': f"{status.get('learning_rate', 0.0):.6f}",
+                'loss': f"{status.get('loss', 0.0):.4f}"
+            }
+            
+            # 发送训练状态更新
+            self.training_status_updated.emit(formatted_status)
+            
+            # 计算并发送指标更新
+            metrics = {
+                'epoch': status.get('epoch', 0),
+                'loss': status.get('loss', 0.0),
+                'f1_score': self._calculate_f1_score() if hasattr(self, '_calculate_f1_score') else 0.0
+            }
+            self.metrics_updated.emit(metrics)
+            
+        except Exception as e:
+            print(f"处理状态更新时出错: {str(e)}")
+            import traceback
+            traceback.print_exc()
 
     def _calculate_f1_score(self):
         """计算F1分数"""
         try:
-            # 这里需要根据你的具体模型和数据实现F1分数的计算
-            # 这只是一个示例实现
-            predictions = self.model(self.validation_images)
-            f1 = f1_score(self.validation_targets, predictions)
-            return f1
+            if not hasattr(self.train_manager, 'model') or self.train_manager.model is None:
+                return 0.0
+                
+            # 这里添加实际的F1分数计算逻辑
+            return 0.0  # 临时返回0
         except Exception as e:
-            print(f"Error calculating F1 score: {str(e)}")
+            print(f"计算F1分数时出错: {str(e)}")
             return 0.0
 
     @staticmethod
@@ -192,6 +202,59 @@ class TrainingManager(QObject):
         minutes = int((seconds % 3600) // 60)
         seconds = int(seconds % 60)
         return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+
+    def update_training_params(self, params):
+        """更新训练参数"""
+        try:
+            print(f"更新训练参数: {params}")
+            self.training_params = params
+            
+            # 更新 train_manager 的相关设置
+            if 'model' in params:
+                self.train_manager.update_model_config(
+                    params['model'],
+                    params.get('backbone', '')
+                )
+            
+            if 'image_size' in params:
+                self.train_manager.update_image_settings(
+                    params['image_size'].get('width', 416),
+                    params['image_size'].get('height', 416),
+                    params['image_size'].get('channels', 3),
+                    True  # aspect_ratio_locked
+                )
+            
+            # 更新优化器设置
+            self.train_manager.update_optimization_settings(
+                epochs=int(params.get('epochs', 100)),
+                learning_rate=float(params.get('learning_rate', 0.001)),
+                optimizer=params.get('optimizer', 'SGD'),
+                batch_size=int(params.get('batch_size', 32))
+            )
+            
+            # 更新数据增强设置
+            if 'data_augmentation' in params:
+                aug_options = params['data_augmentation']['options']
+                self.train_manager.update_augmentation_settings(
+                    flip=aug_options.get('random_flip', False),
+                    brightness=aug_options.get('random_brightness', False),
+                    contrast=aug_options.get('random_contrast', False),
+                    saturation=aug_options.get('random_saturation', False),
+                    mirror=aug_options.get('mirror', False),
+                    rotation=aug_options.get('random_rotation', False)
+                )
+            
+            # 更新训练设备设置
+            if 'device' in params:
+                self.train_manager.update_training_settings(params['device'])
+            
+            print("训练参数更新完成")
+            
+        except Exception as e:
+            print(f"更新训练参数时出错: {str(e)}")
+            import traceback
+            traceback.print_exc()
+            raise
 
 
 

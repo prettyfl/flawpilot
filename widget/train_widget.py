@@ -543,27 +543,40 @@ class TrainWidget(QtWidgets.QWidget):
 
     def collect_training_params(self):
         """收集训练参数"""
-        return {
-            'model': self.cmbModelSelection.currentText(),
-            'backbone': self.cmbBackboneSelection.currentText(),
-            'batch_size': int(self.batch_size_input.text() or "32"),
-            'epochs': int(self.epochs_input.text() or "100"),
-            'learning_rate': float(self.learning_rate_input.text() or "0.001"),
-            'optimizer': self.cmbOptimizerSelection.currentText(),
-            'device': self.cmbDeviceSelection.currentText(),
-            'image_size': {
-                'channels': int(self.input_channel.text() or "3"),
-                'width': int(self.input_width.text() or "416"),
-                'height': int(self.input_height.text() or "416")
-            },
-            'data_augmentation': {
-                'enabled': self.data_augmentation_checkbox.isChecked(),
-                'options': {
-                    name: checkbox.isChecked() 
-                    for name, (_, checkbox) in self.aug_options.items()
+        try:
+            params = {
+                'model': self.cmbModelSelection.currentText(),
+                'backbone': self.cmbBackboneSelection.currentText(),
+                'batch_size': int(self.batch_size_input.text() or "32"),
+                'epochs': int(self.epochs_input.text() or "100"),
+                'learning_rate': float(self.learning_rate_input.text() or "0.001"),
+                'optimizer': self.cmbOptimizerSelection.currentText(),
+                'device': self.cmbDeviceSelection.currentText(),
+                'image_size': {
+                    'channels': int(self.input_channel.text()) if self.input_channel.text() else 3,
+                    'width': int(self.input_width.text()) if self.input_width.text() else 416,
+                    'height': int(self.input_height.text()) if self.input_height.text() else 416
+                },
+                'data_augmentation': {
+                    'enabled': self.data_augmentation_checkbox.isChecked(),
+                    'options': {
+                        'random_flip': self.aug_options['random_flip'][1].isChecked(),
+                        'random_brightness': self.aug_options['random_brightness'][1].isChecked(),
+                        'random_contrast': self.aug_options['random_contrast'][1].isChecked(),
+                        'random_saturation': self.aug_options['random_saturation'][1].isChecked(),
+                        'mirror': self.aug_options['mirror'][1].isChecked(),
+                        'random_rotation': self.aug_options['random_rotation'][1].isChecked()
+                    }
                 }
             }
-        }
+            print(f"收集到的训练参数: {params}")
+            return params
+        
+        except Exception as e:
+            print(f"收集训练参数时出错: {str(e)}")
+            import traceback
+            traceback.print_exc()
+            raise
 
     def on_stop_button_clicked(self):
         QtWidgets.QMessageBox.information(self, "Stop Training", "Training process has been stopped.")
@@ -948,14 +961,25 @@ class TrainWidget(QtWidgets.QWidget):
 
     def update_training_status(self, status):
         """更新训练状态显示"""
-        if not self.status_labels:
-            return
-        
-        # 更新各个状态标签
-        self.status_labels['epoch']['value'].setText(status['epoch'])
-        self.status_labels['iteration']['value'].setText(status['iteration'])
-        self.status_labels['learning_rate']['value'].setText(f"{status['learning_rate']}")
-        self.status_labels['loss']['value'].setText(f"{status['loss']}")
+        try:
+            # 确保所有状态值都转换为字符串
+            if 'epoch' in status:
+                self.status_labels['epoch']['value'].setText(str(status['epoch']))
+            if 'learning_rate' in status:
+                self.status_labels['learning_rate']['value'].setText(str(status['learning_rate']))
+            if 'loss' in status:
+                self.status_labels['loss']['value'].setText(str(status['loss']))
+            if 'elapsed_time' in status:
+                self.status_labels['elapsed_time']['value'].setText(str(status['elapsed_time']))
+            if 'remaining_time' in status:
+                self.status_labels['remaining_time']['value'].setText(str(status['remaining_time']))
+            if 'avg_epoch_time' in status:
+                self.status_labels['avg_epoch_time']['value'].setText(str(status['avg_epoch_time']))
+            
+        except Exception as e:
+            print(f"更新训练状态显示时出错: {str(e)}")
+            import traceback
+            traceback.print_exc()
 
     def update_training_time(self, time_info):
         """更新训练时间显示"""

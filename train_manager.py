@@ -109,67 +109,59 @@ class TrainManager(QObject):
         }
         self.image_settings_changed.emit(self.image_settings)
 
-    def update_optimization_settings(self, settings):
+    def update_optimization_settings(self, epochs, learning_rate, optimizer, batch_size=32):
+        """更新优化器设置"""
         try:
-            # 只有当所有必需的值都存在且有效时才更新设置
-            batch_size = settings.get('batch_size', '')
-            iterations = settings.get('iterations', '')
-            epochs = settings.get('epochs', '')
-            learning_rate = settings.get('learning_rate', '')
-            optimizer = settings.get('optimizer', '')
-            lr_schedule = settings.get('lr_schedule', '')
-
-            # 如果任何必需的值为空，直接返回
-            if not all([batch_size, epochs, learning_rate, optimizer]):
-                return
-
-            # 转换为适当的类型
-            batch_size = int(batch_size)
-            iterations = int(iterations) if iterations else 0
-            epochs = int(epochs)
-            learning_rate = float(learning_rate)
-
-            if batch_size < 0 or iterations < 0 or epochs < 0 or learning_rate < 0:
-                return  # 不做任何操作，等待有效输入
-
-            if batch_size == 0 and iterations == 0:
-                return  # 不做任何操作，等待有效输入
-
-            if batch_size == 0 and iterations != 0:
-                batch_size = max(1, self.total_images // iterations)
-            elif iterations == 0 and batch_size != 0:
-                iterations = max(1, self.total_images // batch_size)
+            print(f"更新优化器设置: epochs={epochs}, lr={learning_rate}, optimizer={optimizer}, batch_size={batch_size}")
             
-            self.optimization_manager.update_settings(
-                batch_size=batch_size,
-                iterations=iterations,
-                epochs=epochs,
-                learning_rate=learning_rate,
-                optimizer_type=optimizer,
-                lr_schedule_type=lr_schedule
-            )
-            self.optimization_settings_changed.emit(self.optimization_manager.settings)
-        
-        except ValueError:
-            # 输入不是有效的数字，不做任何操作
-            pass
+            self.optimization_settings = {
+                'batch_size': int(batch_size),
+                'epochs': int(epochs),
+                'learning_rate': float(learning_rate),
+                'optimizer': optimizer
+            }
+            
+            # 如果有优化器管理器，也更新它
+            if hasattr(self, 'optimization_manager'):
+                self.optimization_manager.set_parameters(
+                    batch_size=self.optimization_settings['batch_size'],
+                    epochs=self.optimization_settings['epochs'],
+                    learning_rate=self.optimization_settings['learning_rate'],
+                    optimizer_type=self.optimization_settings['optimizer']
+                )
+            
+            print(f"优化器设置已更新: {self.optimization_settings}")
+            return True
+            
         except Exception as e:
-            print(f"Error updating optimization settings: {e}")
+            print(f"更新优化器设置时出错: {str(e)}")
+            import traceback
+            traceback.print_exc()
+            return False
 
-    def update_augmentation_settings(self, settings):
-        self.data_aug_manager.update_settings('enabled', settings['enabled'])
-        for option in ['random_flip', 'random_brightness', 'random_contrast', 'random_saturation', 'mirror', 'random_rotation']:
-            self.data_aug_manager.update_settings(option, settings[option])
-
-        # Handle invalid combinations
-        if settings['random_flip'] and settings['mirror']:
-            print("Invalid combination: 'random_flip' and 'mirror'. Disabling 'mirror'.")
-            self.data_aug_manager.update_settings('mirror', False)
-
-        # Display performance tips
-        tips = self.data_aug_manager.get_performance_tips()
-        for tip in tips:
-            print(f"Performance Tip: {tip}")
+    def update_augmentation_settings(self, flip=False, brightness=False, contrast=False, saturation=False, mirror=False, rotation=False):
+        """更新数据增强设置
+        Args:
+            flip (bool): 是否启用翻转
+            brightness (bool): 是否启用亮度增强
+            contrast (bool): 是否启用对比度增强
+            saturation (bool): 是否启用饱和度增强
+            mirror (bool): 是否启用镜像
+            rotation (bool): 是否启用旋转
+        """
+        try:
+            self.augmentation_settings = {
+                'flip': flip,
+                'brightness': brightness,
+                'contrast': contrast,
+                'saturation': saturation,
+                'mirror': mirror,
+                'rotation': rotation
+            }
+            self.augmentation_settings_changed.emit(self.augmentation_settings)
+        except Exception as e:
+            print(f"更新数据增强设置时出错: {str(e)}")
+            raise
 
     def update_training_settings(self, device):
         self.training_settings['device'] = device
