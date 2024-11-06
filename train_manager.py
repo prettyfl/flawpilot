@@ -201,9 +201,16 @@ class TrainManager(QObject):
 
     def create_model(self):
         if self.model_config['model'] == 'YOLOv8':
-            model_path = os.path.join('ultralytics', 'cfg', 'models', 'v8', 'yolov8n.yaml')
-            self.model = YOLO(model_path)
+            try:
+                # 根据选择的大小加载不同的模型
+                model_size = self.model_config.get('size', 'n')  # 默认使用nano版本
+                model_path = f'yolov8{model_size}.pt'  # 如 yolov8n.pt, yolov8s.pt 等
+                self.model = YOLO(model_path)
+                print(f"YOLOv8{model_size} model loaded successfully")
+            except Exception as e:
+                raise ValueError(f"Error loading YOLOv8 model: {str(e)}")
         elif self.model_config['model'] == 'CustomYOLO':
+            # 保持原有的自定义模型创建逻辑
             if self.custom_model_class:
                 model_path = os.path.join(self.custom_model_dir, 'models', 'yolov8n.yaml')
                 self.model = self.custom_model_class(model_path)
@@ -317,63 +324,55 @@ class TrainManager(QObject):
 
     def train_yolo(self):
         try:
+            print("Starting YOLOv8 training...")
+            
+            # 1. 确保模型已正确加载
+            if not hasattr(self, 'model') or self.model is None:
+                # 加载YOLOv8模型
+                self.model = YOLO('yolov8n.pt')  # 使用nano版本
+                print("YOLOv8 model loaded")
+                
+            # 2. 获取训练参数
             epochs = self.optimization_manager.get_epochs()
             batch_size = self.optimization_manager.get_batch_size()
+            learning_rate = self.optimization_manager.get_learning_rate()
+            device = self.device.type  # 'cuda' or 'cpu'
             
-            # 设置训练参数
-            data_yaml_path = os.path.join('dataset', 'data.yaml')
+            print(f"Training parameters: epochs={epochs}, batch_size={batch_size}, lr={learning_rate}, device={device}")
             
+            # 3. 开始训练
             try:
-                train_loader, _ = build_dataloader(data_yaml_path, batch_size=batch_size, img_size=640, augment=True)
-            except Exception as e:
-                print(f"Error loading dataset: {e}. Using mock data.")
-                train_loader = self.create_mock_dataloader(batch_size)
-            
-            # 从上次暂停的地方继续
-            for epoch in range(self.current_epoch, epochs):
-                if not self.is_training:
-                    break
-                    
-                if self.is_paused:
-                    # 保存当前状态的检查点
-                    self.pause_training()
-                    self.current_epoch = epoch
-                    return
-            
-                for batch_idx, batch in enumerate(train_loader):
-                    images, targets = batch['img'], batch['cls']
-                    
-                    # 应用数据增强
-                    images = torch.stack([self.apply_augmentations(img) for img in images])
-                    
-                    # 前向传播
-                    loss, _ = self.model(images, targets)
-                    
-                    # 反向传播和优化
-                    loss.backward()
-                    self.optimizer.step()
-                    self.optimizer.zero_grad()
-                    
-                    # 应用 warmup
-                    self.optimization_manager.apply_warmup(epoch * len(train_loader) + batch_idx)
-                    
-                    # 更新训练状态
-                    self.training_status['epoch'] = epoch + 1
-                    self.training_status['loss'].append(loss.item())
-                    self.training_status_updated.emit(self.training_status)
+                results = self.model.train(
+                    data=os.path.join('dataset', 'data.yaml'),  # 数据集配置文件
+                    epochs=epochs,                # 训练轮次
+                    imgsz=640,                   # 图像大小
+                    batch=batch_size,            # 批次大小
+                    device=device,               # 训练设备
+                    lr0=learning_rate,           # 初始学习率
+                    resume=self.is_paused,       # 是否从检查点恢复
+                    project='runs/train',        # 保存结果的项目名称
+                    name='exp',                  # 实验名称
+                    exist_ok=True,               # 允许覆盖已存在的实验目录
+                    pretrained=True,             # 使用预训练权重
+                    optimizer=self.optimization_settings.get('optimizer', 'SGD'),
+                    workers=8,                   # 数据加载的工作进程数
+                    save=True,                   # 保存模型
+                    save_period=5,              # 每5个epoch保存一次
+                    patience=50,                # 早停机制的耐心值
+                    verbose=True                # 显示详细训练信息
+                )
                 
-                # 更新学习率
-                self.optimization_manager.step_scheduler()
-                
-                # 更新训练状态
-                current_lr = self.optimization_manager.get_current_lr()
-                self.training_status['learning_rate'] = current_lr
-                self.training_status_updated.emit(self.training_status)
-            
-            if self.is_training:  # 如果是正常完成而不是被中断
+                print("Training completed successfully")
                 self.training_completed.emit()
+                return results
+                
+            except Exception as e:
+                print(f"Error during YOLOv8 training: {str(e)}")
+                self.training_error.emit(str(e))
+                raise
                 
         except Exception as e:
+            print(f"Error in train_yolo: {str(e)}")
             self.training_error.emit(str(e))
             raise
 
