@@ -882,7 +882,7 @@ class DatasetImportDialog(QDialog):
                         dest_label = os.path.join(subset_labels_dir, f'{base_name}.txt')
                         try:
                             shutil.copy2(label_path, dest_label)
-                            print(f"  复制文件: {os.path.basename(img_path)} -> {subset_name}")
+                            # print(f"  复制文件: {os.path.basename(img_path)} -> {subset_name}")
                         except Exception as e:
                             print(f"  警告：复制标签文件失败 {label_path}: {str(e)}")
                     else:

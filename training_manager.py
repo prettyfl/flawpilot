@@ -4,6 +4,7 @@ import torch
 from sklearn.metrics import f1_score
 import os
 import yaml
+import time
 
 class TrainingThread(QThread):
     progress_signal = pyqtSignal(dict)
@@ -35,9 +36,11 @@ class TrainingManager(QObject):
     device_not_available = pyqtSignal(str)
     training_status_updated = pyqtSignal(dict)
 
-    def __init__(self, train_manager):
-        super().__init__()  # 确保调用父类的__init__
-        self.train_manager = train_manager
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._signals_connected = False
+        self._setup_signals()
+        self.train_manager = None
         self._dataset_info = None
         self.is_training = False
         self.is_paused = False
@@ -88,12 +91,18 @@ class TrainingManager(QObject):
         self._dataset_info = dataset_info
 
     def start_training(self):
+        # 添加状态检查，避免重复启动
+        if hasattr(self, '_training_started') and self._training_started:
+            print("Training already in progress")
+            return
+        
         if self.is_training and not self.is_paused:
             self.pause_training()
             return
             
         try:
             print("Starting training process...")
+            self._training_started = True
             self.is_training = True
             self.is_paused = False
             
@@ -133,10 +142,15 @@ class TrainingManager(QObject):
     def _handle_training_completed(self):
         """处理训练完成"""
         self.is_training = False
+        self._training_started = False  # 重置训练状态
         self.training_completed.emit()
 
     def train_yolo(self):
-        """Train YOLOv8 model"""
+        if hasattr(self, '_yolo_training'):
+            print("YOLOv8 training already in progress")
+            return
+        
+        self._yolo_training = True
         try:
             from ultralytics import YOLO
             import yaml
@@ -246,6 +260,8 @@ class TrainingManager(QObject):
             traceback.print_exc()
             self.training_error.emit(error_msg)
             raise
+        finally:
+            self._yolo_training = False
 
     def pause_training(self):
         if self.is_training and not self.is_paused:
@@ -421,6 +437,44 @@ class TrainingManager(QObject):
             import traceback
             traceback.print_exc()
             raise
+
+    def _handle_training_started(self):
+        """处理训练开始事件"""
+        try:
+            print("Training started handler called")
+            # 更新UI状态
+            if hasattr(self, 'train_manager'):
+                self.train_manager.is_training = True
+                self.train_manager.is_paused = False
+            
+            # 记录开始时间
+            self.start_time = time.time()
+            self.total_pause_time = 0
+            self.last_update_time = self.start_time
+            
+            # 重置训练指标
+            self.training_metrics = {
+                'epochs': [],
+                'loss_values': [],
+                'f1_scores': []
+            }
+            
+        except Exception as e:
+            print(f"Error in training started handler: {str(e)}")
+            import traceback
+            traceback.print_exc()
+
+    def _setup_signals(self):
+        """设置信号连接"""
+        if self._signals_connected:
+            return
+            
+        # 连接信号
+        self.training_started.connect(self._handle_training_started)
+        self.training_completed.connect(self._handle_training_completed)
+        # ... 其他信号连接 ...
+        
+        self._signals_connected = True
 
 
 
