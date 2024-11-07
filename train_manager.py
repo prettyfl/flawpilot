@@ -230,13 +230,11 @@ class TrainManager(QObject):
 
     def start_training(self):
         if self.is_training and not self.is_paused:
-            # 如果正在训练，则暂停
             self.pause_training()
             return
             
         try:
             if not self.is_paused:
-                # 新训练开始
                 self.create_model()
                 self.create_optimizer()
                 self.create_criterion()
@@ -244,12 +242,6 @@ class TrainManager(QObject):
             
             self.is_training = True
             self.is_paused = False
-            
-            if isinstance(self.model, YOLO):
-                self.train_yolo()
-            else:
-                self.train_custom_model()
-                
             self.training_started.emit()
             
         except Exception as e:
@@ -324,56 +316,59 @@ class TrainManager(QObject):
 
     def train_yolo(self):
         try:
-            print("Starting YOLOv8 training...")
+            print("\nInitializing YOLOv8 training...")
             
-            # 1. 确保模型已正确加载
+            # 1. 确保数据集信息可用
+            if not hasattr(self, 'dataset_info') or not self.dataset_info:
+                raise ValueError("Dataset information not available")
+                
+            # 2. 加载或创建模型
+            from ultralytics import YOLO
+            model_size = self.model_config.get('size', 'n')
+            model_path = f'yolov8{model_size}.pt'
+            print(f"Loading YOLOv8 model: {model_path}")
+            
             if not hasattr(self, 'model') or self.model is None:
-                # 加载YOLOv8模型
-                self.model = YOLO('yolov8n.pt')  # 使用nano版本
-                print("YOLOv8 model loaded")
-                
-            # 2. 获取训练参数
-            epochs = self.optimization_manager.get_epochs()
-            batch_size = self.optimization_manager.get_batch_size()
-            learning_rate = self.optimization_manager.get_learning_rate()
-            device = self.device.type  # 'cuda' or 'cpu'
+                self.model = YOLO(model_path)
             
-            print(f"Training parameters: epochs={epochs}, batch_size={batch_size}, lr={learning_rate}, device={device}")
+            # 3. 准备训练配置
+            yaml_path = os.path.join(self.dataset_info.get('path', ''), 'data.yaml')
+            if not os.path.exists(yaml_path):
+                raise FileNotFoundError(f"data.yaml not found at {yaml_path}")
+                
+            train_args = {
+                'data': yaml_path,
+                'epochs': self.optimization_settings.get('epochs', 100),
+                'imgsz': 640,
+                'batch': self.optimization_settings.get('batch_size', 32),
+                'device': 0 if torch.cuda.is_available() else 'cpu',
+                'workers': 8,
+                'pretrained': True,
+                'optimizer': self.optimization_settings.get('optimizer', 'SGD'),
+                'lr0': self.optimization_settings.get('learning_rate', 0.01),
+                'save': True,
+                'project': 'runs/train',
+                'name': 'exp',
+                'exist_ok': True
+            }
             
-            # 3. 开始训练
-            try:
-                results = self.model.train(
-                    data=os.path.join('dataset', 'data.yaml'),  # 数据集配置文件
-                    epochs=epochs,                # 训练轮次
-                    imgsz=640,                   # 图像大小
-                    batch=batch_size,            # 批次大小
-                    device=device,               # 训练设备
-                    lr0=learning_rate,           # 初始学习率
-                    resume=self.is_paused,       # 是否从检查点恢复
-                    project='runs/train',        # 保存结果的项目名称
-                    name='exp',                  # 实验名称
-                    exist_ok=True,               # 允许覆盖已存在的实验目录
-                    pretrained=True,             # 使用预训练权重
-                    optimizer=self.optimization_settings.get('optimizer', 'SGD'),
-                    workers=8,                   # 数据加载的工作进程数
-                    save=True,                   # 保存模型
-                    save_period=5,              # 每5个epoch保存一次
-                    patience=50,                # 早停机制的耐心值
-                    verbose=True                # 显示详细训练信息
-                )
-                
-                print("Training completed successfully")
-                self.training_completed.emit()
-                return results
-                
-            except Exception as e:
-                print(f"Error during YOLOv8 training: {str(e)}")
-                self.training_error.emit(str(e))
-                raise
-                
+            print(f"Starting YOLOv8 training with configuration:")
+            for key, value in train_args.items():
+                print(f"  {key}: {value}")
+            
+            # 4. 开始训练
+            results = self.model.train(**train_args)
+            
+            print("YOLOv8 training completed successfully")
+            self.training_completed.emit()
+            return results
+            
         except Exception as e:
-            print(f"Error in train_yolo: {str(e)}")
-            self.training_error.emit(str(e))
+            error_msg = f"Error in YOLOv8 training: {str(e)}"
+            print(error_msg)
+            import traceback
+            traceback.print_exc()
+            self.training_error.emit(error_msg)
             raise
 
     def train_custom_model(self):

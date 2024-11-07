@@ -1,0 +1,14 @@
+path: C:\Users\pretty\Desktop\FlawPilot\dataset
+train: dataset/images/train
+val: dataset/images/val
+test: dataset/images/test
+
+nc: 6
+names: ['crazing', 'inclusion', 'patches', 'pitted_surface', 'rolled-in_scale', 'scratches']
+
+#roboflow:
+#  workspace: pretty-blosx
+#  project: test-yolo-aozlc
+#  version: 1
+#  license: CC BY 4.0
+#  url: https://universe.roboflow.com/pretty-blosx/test-yolo-aozlc/dataset/1

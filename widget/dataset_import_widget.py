@@ -757,11 +757,13 @@ class DatasetImportDialog(QDialog):
             
             self.progress_bar.setValue(20)
 
-            # 创建目标目录 - 30%
-            processed_images_dir = os.path.join(processed_path, 'images')
-            processed_labels_dir = os.path.join(processed_path, 'labels')
-            os.makedirs(processed_images_dir, exist_ok=True)
-            os.makedirs(processed_labels_dir, exist_ok=True)
+            # 修改创建目标目录的部分 - 30%
+            splits = ['train', 'val', 'test']
+            for split in splits:
+                for subdir in ['images', 'labels']:
+                    split_dir = os.path.join(processed_path, split, subdir)
+                    os.makedirs(split_dir, exist_ok=True)
+                    print(f"创建目录: {split_dir}")
             
             self.progress_bar.setValue(30)
 
@@ -832,7 +834,7 @@ class DatasetImportDialog(QDialog):
 
             self.progress_bar.setValue(50)
             
-            # 复制文件到对应目录 - 60-90%
+            # 修改文件复制部分 - 60-90%
             subsets = [
                 ('train', train_files, 60),
                 ('val', val_files, 75),
@@ -840,16 +842,20 @@ class DatasetImportDialog(QDialog):
             ]
             
             for subset_name, subset_files, progress in subsets:
-                subset_images_dir = os.path.join(processed_images_dir, subset_name)
-                subset_labels_dir = os.path.join(processed_labels_dir, subset_name)
-                os.makedirs(subset_images_dir, exist_ok=True)
-                os.makedirs(subset_labels_dir, exist_ok=True)
+                # 更新目标目录路径
+                subset_images_dir = os.path.join(processed_path, subset_name, 'images')
+                subset_labels_dir = os.path.join(processed_path, subset_name, 'labels')
+                
+                print(f"处理{subset_name}集:")
+                print(f"  图片目录: {subset_images_dir}")
+                print(f"  标签目录: {subset_labels_dir}")
                 
                 for img_path in subset_files:
                     # 复制图片
-                    shutil.copy2(img_path, subset_images_dir)
+                    dest_img = os.path.join(subset_images_dir, os.path.basename(img_path))
+                    shutil.copy2(img_path, dest_img)
                     
-                    # 获取图片文件名（不含扩展名）和相对路径
+                    # 获取图片文件名（不含扩展名）
                     base_name = os.path.splitext(os.path.basename(img_path))[0]
                     
                     # 根据是否需要分割选择不同的标签文件路径
@@ -873,14 +879,14 @@ class DatasetImportDialog(QDialog):
                                 label_path = root_label_path
                 
                     if os.path.exists(label_path):
+                        dest_label = os.path.join(subset_labels_dir, f'{base_name}.txt')
                         try:
-                            shutil.copy2(label_path, subset_labels_dir)
-                            # print(f"成功复制标签文件: {label_path} -> {subset_labels_dir}")
+                            shutil.copy2(label_path, dest_label)
+                            print(f"  复制文件: {os.path.basename(img_path)} -> {subset_name}")
                         except Exception as e:
-                            print(f"复制标签文件时出错 {label_path}: {str(e)}")
+                            print(f"  警告：复制标签文件失败 {label_path}: {str(e)}")
                     else:
-                        print(f"警告：找不到图片 {img_path} 对应的标签文件")
-                        print(f"尝试查找的路径: {label_path}")
+                        print(f"  警告：找不到图片 {img_path} 对应的标签文件")
                 
                 self.progress_bar.setValue(progress)
             
@@ -915,19 +921,24 @@ class DatasetImportDialog(QDialog):
             raise Exception(error_msg)
 
     def get_category_count(self, labels_dir):
-        """统计标签文件中的类别数量"""
-        categories = set()
-        for root, _, files in os.walk(labels_dir):
-            for file in files:
-                if file.endswith('.txt'):
-                    with open(os.path.join(root, file), 'r') as f:
-                        for line in f:
-                            try:
-                                class_id = int(line.strip().split()[0])
-                                categories.add(class_id)
-                            except:
-                                continue
-        return len(categories)
+        """获取数据集中的类别数量"""
+        try:
+            # 读取所有标签文件
+            class_ids = set()
+            for root, _, files in os.walk(labels_dir):
+                for file in files:
+                    if file.endswith('.txt'):
+                        with open(os.path.join(root, file), 'r') as f:
+                            for line in f:
+                                class_id = int(line.split()[0])
+                                class_ids.add(class_id)
+            
+            # 返回最大类别ID + 1（因为类别ID从0开始）
+            return max(class_ids) + 1 if class_ids else 0
+            
+        except Exception as e:
+            print(f"Warning: Error counting categories: {str(e)}")
+            return 0
 
     def process_coco_dataset(self, dataset_info, processed_path):
         """处理COCO格式数据集"""

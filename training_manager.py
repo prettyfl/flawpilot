@@ -2,6 +2,8 @@
 from PyQt5.QtCore import QObject, pyqtSignal
 import torch
 from sklearn.metrics import f1_score
+import os
+import yaml
 
 class TrainingManager(QObject):
     # 确保在类定义的最开始定义所有信号
@@ -69,17 +71,149 @@ class TrainingManager(QObject):
 
     def start_training(self):
         if self.is_training and not self.is_paused:
-            # 如果正在训练，则暂停
             self.pause_training()
             return
             
         try:
+            print("Starting training process...")
             self.is_training = True
             self.is_paused = False
+            
+            # 确保有数据集信息
+            if not self.dataset_info:
+                raise ValueError("Dataset information not available")
+                
+            # 获取模型类型
+            model_type = self.training_params.get('model', '')
+            print(f"Selected model type: {model_type}")
+            
+            if model_type == 'YOLOv8':
+                print("Initiating YOLOv8 training...")
+                # 直接调用train_yolo方法，不需要检查属性
+                self.train_yolo()
+            else:
+                print(f"Initiating training for model type: {model_type}")
+                self.train_manager.start_training()
+                
             self.training_started.emit()
-            self.train_manager.start_training()
+                
         except Exception as e:
-            self.training_error.emit(str(e))
+            self.is_training = False
+            error_msg = f"Training failed to start: {str(e)}"
+            print(error_msg)
+            self.training_error.emit(error_msg)
+
+    def train_yolo(self):
+        """Train YOLOv8 model"""
+        try:
+            from ultralytics import YOLO
+            import yaml
+            
+            # 1. 确保数据集路径正确
+            base_path = self.dataset_info['processed_path']
+            dataset_structure = {
+                'train': os.path.join(base_path, 'train', 'images'),
+                'val': os.path.join(base_path, 'val', 'images'),
+                'test': os.path.join(base_path, 'test', 'images'),
+                'labels': {
+                    'train': os.path.join(base_path, 'train', 'labels'),
+                    'val': os.path.join(base_path, 'val', 'labels'),
+                    'test': os.path.join(base_path, 'test', 'labels')
+                }
+            }
+            
+            # 验证目录结构
+            for split in ['train', 'val', 'test']:
+                images_dir = dataset_structure[split]
+                labels_dir = dataset_structure['labels'][split]
+                
+                if not os.path.exists(images_dir):
+                    raise FileNotFoundError(f"Missing images directory: {images_dir}")
+                if not os.path.exists(labels_dir):
+                    raise FileNotFoundError(f"Missing labels directory: {labels_dir}")
+                
+                print(f"Verified {split} directories:")
+                print(f"  Images: {images_dir}")
+                print(f"  Labels: {labels_dir}")
+            
+            # 2. 获取类别数量
+            num_classes = self.dataset_info.get('stats', {}).get('categories', 0)
+            if isinstance(num_classes, list):
+                num_classes = len(num_classes)
+            
+            print(f"Number of classes: {num_classes}")
+            
+            # 3. 创建data.yaml文件
+            yaml_path = os.path.join(base_path, 'data.yaml')
+            data_config = {
+                'path': base_path,  # dataset root dir
+                'train': 'train/images',  # 使用相对路径
+                'val': 'val/images',      # 使用相对路径
+                'test': 'test/images',    # 使用相对路径
+                'nc': num_classes,        # number of classes
+                'names': {  # class names
+                    i: f'class_{i}' for i in range(num_classes)
+                }
+            }
+            
+            # 写入data.yaml
+            print(f"\nCreating data.yaml at {yaml_path} with configuration:")
+            print(data_config)
+            with open(yaml_path, 'w', encoding='utf-8') as f:
+                yaml.safe_dump(data_config, f, allow_unicode=True)
+            
+            # 处理优化器名称，确保大写正确
+            optimizer_map = {
+                'sgd': 'SGD',
+                'adam': 'Adam',
+                'adamw': 'AdamW',
+                'nadam': 'NAdam',
+                'radam': 'RAdam',
+                'rmsprop': 'RMSProp',
+                'auto': 'auto'
+            }
+            
+            # 获取优化器设置并转换为正确的大小写
+            optimizer_name = self.training_params.get('optimizer', 'SGD').lower()
+            optimizer_name = optimizer_map.get(optimizer_name, 'SGD')
+            
+            # 准备训练配置
+            train_args = {
+                'data': yaml_path,
+                'epochs': self.training_params.get('epochs', 100),
+                'imgsz': self.training_params['image_size']['width'],
+                'batch': self.training_params.get('batch_size', 32),
+                'device': 'cpu' if self.training_params['device'] == '本地CPU' else 'cuda',
+                'optimizer': optimizer_name,  # 使用转换后的优化器名称
+                'lr0': self.training_params.get('learning_rate', 0.01),
+                'workers': 8,
+                'pretrained': True,
+                'project': os.path.join(base_path, 'runs/train'),
+                'name': 'exp',
+                'exist_ok': True
+            }
+            
+            print("\nStarting YOLOv8 training with configuration:")
+            for key, value in train_args.items():
+                print(f"  {key}: {value}")
+            
+            print(f"\nUsing optimizer: {optimizer_name}")
+            
+            # 创建并训练模型
+            model = YOLO('yolov8n.pt')
+            results = model.train(**train_args)
+            
+            print("\nYOLOv8 training completed successfully")
+            self.training_completed.emit()
+            return results
+            
+        except Exception as e:
+            error_msg = f"Error in YOLOv8 training: {str(e)}"
+            print(error_msg)
+            import traceback
+            traceback.print_exc()
+            self.training_error.emit(error_msg)
+            raise
 
     def pause_training(self):
         if self.is_training and not self.is_paused:
