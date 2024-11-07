@@ -5,6 +5,7 @@ from sklearn.metrics import f1_score
 import os
 import yaml
 import time
+from train_manager import TrainManager
 
 class TrainingThread(QThread):
     progress_signal = pyqtSignal(dict)
@@ -36,15 +37,15 @@ class TrainingManager(QObject):
     device_not_available = pyqtSignal(str)
     training_status_updated = pyqtSignal(dict)
 
-    def __init__(self, parent=None):
+    def __init__(self, train_manager=None, parent=None):
         super().__init__(parent)
         self._signals_connected = False
+        self.train_manager = train_manager or TrainManager()
         self._setup_signals()
-        self.train_manager = None
         self._dataset_info = None
         self.is_training = False
         self.is_paused = False
-        self.training_params = {}  # 添加训练参数存储
+        self.training_params = {}
         self.training_thread = None
 
         # 连接train_manager的信号
@@ -442,10 +443,9 @@ class TrainingManager(QObject):
         """处理训练开始事件"""
         try:
             print("Training started handler called")
-            # 更新UI状态
-            if hasattr(self, 'train_manager'):
-                self.train_manager.is_training = True
-                self.train_manager.is_paused = False
+            # 更新状态 - 使用 self 而不是 train_manager
+            self.is_training = True
+            self.is_paused = False
             
             # 记录开始时间
             self.start_time = time.time()
@@ -458,6 +458,11 @@ class TrainingManager(QObject):
                 'loss_values': [],
                 'f1_scores': []
             }
+            
+            # 如果 train_manager 存在，也更新它的状态
+            if self.train_manager is not None:
+                self.train_manager.is_training = True
+                self.train_manager.is_paused = False
             
         except Exception as e:
             print(f"Error in training started handler: {str(e)}")
