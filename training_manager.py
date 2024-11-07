@@ -1,9 +1,26 @@
 # 训练管理器
-from PyQt5.QtCore import QObject, pyqtSignal
+from PyQt5.QtCore import QObject, pyqtSignal, QThread
 import torch
 from sklearn.metrics import f1_score
 import os
 import yaml
+
+class TrainingThread(QThread):
+    progress_signal = pyqtSignal(dict)
+    error_signal = pyqtSignal(str)
+    completed_signal = pyqtSignal()
+
+    def __init__(self, training_func, training_args):
+        super().__init__()
+        self.training_func = training_func
+        self.training_args = training_args
+
+    def run(self):
+        try:
+            self.training_func(**self.training_args)
+            self.completed_signal.emit()
+        except Exception as e:
+            self.error_signal.emit(str(e))
 
 class TrainingManager(QObject):
     # 确保在类定义的最开始定义所有信号
@@ -25,6 +42,7 @@ class TrainingManager(QObject):
         self.is_training = False
         self.is_paused = False
         self.training_params = {}  # 添加训练参数存储
+        self.training_thread = None
 
         # 连接train_manager的信号
         if hasattr(self.train_manager, 'time_updated'):
@@ -87,14 +105,18 @@ class TrainingManager(QObject):
             model_type = self.training_params.get('model', '')
             print(f"Selected model type: {model_type}")
             
+            # 创建训练线程
             if model_type == 'YOLOv8':
-                print("Initiating YOLOv8 training...")
-                # 直接调用train_yolo方法，不需要检查属性
-                self.train_yolo()
+                self.training_thread = TrainingThread(self.train_yolo, {})
             else:
-                print(f"Initiating training for model type: {model_type}")
-                self.train_manager.start_training()
-                
+                self.training_thread = TrainingThread(self.train_manager.start_training, {})
+
+            # 连接线程信号
+            self.training_thread.error_signal.connect(self._handle_training_error)
+            self.training_thread.completed_signal.connect(self._handle_training_completed)
+            
+            # 启动训练线程
+            self.training_thread.start()
             self.training_started.emit()
                 
         except Exception as e:
@@ -102,6 +124,16 @@ class TrainingManager(QObject):
             error_msg = f"Training failed to start: {str(e)}"
             print(error_msg)
             self.training_error.emit(error_msg)
+
+    def _handle_training_error(self, error_msg):
+        """处理训练线程中的错误"""
+        self.is_training = False
+        self.training_error.emit(error_msg)
+
+    def _handle_training_completed(self):
+        """处理训练完成"""
+        self.is_training = False
+        self.training_completed.emit()
 
     def train_yolo(self):
         """Train YOLOv8 model"""
@@ -231,9 +263,9 @@ class TrainingManager(QObject):
     def stop_training(self):
         if self.is_training:
             try:
-                # 在完全停止前保存最终检查点
-                if not self.is_paused:
-                    self.train_manager.pause_training()
+                if self.training_thread and self.training_thread.isRunning():
+                    self.training_thread.terminate()
+                    self.training_thread.wait()
                 self.is_training = False
                 self.is_paused = False
                 self.train_manager.stop_training()
