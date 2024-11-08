@@ -260,10 +260,11 @@ class TrainingManager(QObject):
                         estimated_remaining = 0
 
                     # 获取训练指标
-                    metrics = trainer.metrics
-                    box_loss = metrics.get('train/box_loss', 0.0)
-                    cls_loss = metrics.get('train/cls_loss', 0.0)
-                    dfl_loss = metrics.get('train/dfl_loss', 0.0)
+                    box_loss = float(trainer.loss_items[0] if trainer.loss_items is not None else 0)
+                    cls_loss = float(trainer.loss_items[1] if trainer.loss_items is not None else 0)
+                    dfl_loss = float(trainer.loss_items[2] if trainer.loss_items is not None else 0)
+                    
+                    # 计算总损失
                     total_loss = box_loss + cls_loss + dfl_loss
 
                     # 准备状态信息
@@ -271,11 +272,18 @@ class TrainingManager(QObject):
                         'epoch': f"{trainer.epoch}/{self.total_epochs}",
                         'iteration': f"{trainer.epoch * len(trainer.train_loader)}/{self.total_epochs * len(trainer.train_loader)}",
                         'learning_rate': f"{trainer.optimizer.param_groups[0]['lr']:.6f}",
-                        'loss': f"{total_loss:.4f}",
-                        'elapsed_time': self._format_time(elapsed_time),
-                        'remaining_time': self._format_time(estimated_remaining),
-                        'avg_epoch_time': self._format_time(avg_epoch_time)
+                        'box_loss': f"{box_loss:.4f}",
+                        'cls_loss': f"{cls_loss:.4f}",
+                        'dfl_loss': f"{dfl_loss:.4f}",
+                        'total_loss': f"{total_loss:.4f}",
+                        'elapsed_time': time.strftime('%H:%M:%S', time.gmtime(elapsed_time)),
+                        'remaining_time': time.strftime('%H:%M:%S', time.gmtime(estimated_remaining)),
+                        'avg_epoch_time': time.strftime('%H:%M:%S', time.gmtime(avg_epoch_time))
                     }
+
+                    print(f"\nEpoch {trainer.epoch} status update:")
+                    for key, value in status.items():
+                        print(f"  {key}: {value}")
 
                     # 发送状态更新
                     self.training_status_updated.emit(status)
@@ -284,7 +292,7 @@ class TrainingManager(QObject):
                     metrics_data = {
                         'epoch': trainer.epoch,
                         'loss': total_loss,
-                        'f1_score': metrics.get('metrics/mAP50-95', 0.0)
+                        'f1_score': trainer.metrics.get('metrics/mAP50-95', 0.0)
                     }
                     self.metrics_updated.emit(metrics_data)
                     
