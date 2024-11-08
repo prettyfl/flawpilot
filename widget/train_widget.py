@@ -368,6 +368,19 @@ class TrainWidget(QtWidgets.QWidget):
         self.device_selection_layout.addStretch()
         self.train_setting_layout.addLayout(self.device_selection_layout)
 
+                # 在训练设置组中添加预训练权重选择
+        self.pretrained_layout = QtWidgets.QHBoxLayout()
+        self.pretrained_label = QtWidgets.QLabel("预训练权重:")
+        self.pretrained_path = QtWidgets.QLineEdit()
+        self.pretrained_path.setPlaceholderText("使用官方权重或选择自定义权重文件")
+        self.pretrained_button = QtWidgets.QPushButton("浏览")
+        self.pretrained_button.clicked.connect(self.select_pretrained_weights)
+        
+        self.pretrained_layout.addWidget(self.pretrained_label)
+        self.pretrained_layout.addWidget(self.pretrained_path)
+        self.pretrained_layout.addWidget(self.pretrained_button)
+        self.train_setting_layout.addLayout(self.pretrained_layout)
+
         self.train_button_layout = QtWidgets.QHBoxLayout()
         self.start_train_button = QtWidgets.QPushButton('Train', self)
         self.start_train_button.clicked.connect(self.on_train_button_clicked)
@@ -582,7 +595,8 @@ class TrainWidget(QtWidgets.QWidget):
                         'mirror': self.aug_options['mirror'][1].isChecked(),
                         'random_rotation': self.aug_options['random_rotation'][1].isChecked()
                     }
-                }
+                },
+                'pretrained_weights': self.pretrained_path.text() or None,  # 添加预训练权重路径
             }
             print(f"收集到的训练参数: {params}")
             return params
@@ -1224,6 +1238,17 @@ class TrainWidget(QtWidgets.QWidget):
                 "错误",
                 f"设置数据集时发生错误：{str(e)}\n请检查数据集格式是否正确。"
             )
+
+    def select_pretrained_weights(self):
+        """选择预训练权重文件"""
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "选择预训练权重文件",
+            "",
+            "Weight Files (*.pt *.pth);;All Files (*.*)"
+        )
+        if file_path:
+            self.pretrained_path.setText(file_path)
 
 if __name__ == "__main__":
     import sys

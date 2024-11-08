@@ -324,9 +324,16 @@ class TrainManager(QObject):
                 
             # 2. 加载或创建模型
             from ultralytics import YOLO
-            model_size = self.model_config.get('size', 'n')
-            model_path = f'yolov8{model_size}.pt'
-            print(f"Loading YOLOv8 model: {model_path}")
+            
+            # 检查是否指定了自定义预训练权重
+            pretrained_weights = self.training_settings.get('pretrained_weights')
+            if pretrained_weights and os.path.exists(pretrained_weights):
+                print(f"Loading custom pretrained weights: {pretrained_weights}")
+                model_path = pretrained_weights
+            else:
+                model_size = self.model_config.get('size', 'n')
+                model_path = f'yolov8{model_size}.pt'
+                print(f"Loading official YOLOv8 weights: {model_path}")
             
             if not hasattr(self, 'model') or self.model is None:
                 self.model = YOLO(model_path)
@@ -339,15 +346,15 @@ class TrainManager(QObject):
             train_args = {
                 'data': yaml_path,
                 'epochs': self.optimization_settings.get('epochs', 100),
-                'imgsz': 640,
+                'imgsz': self.image_settings.get('width', 640),  # 使用用户设置的图像尺寸
                 'batch': self.optimization_settings.get('batch_size', 32),
                 'device': 0 if torch.cuda.is_available() else 'cpu',
                 'workers': 8,
-                'pretrained': True,
+                'pretrained': True if not pretrained_weights else model_path,  # 根据是否使用自定义权重决定
                 'optimizer': self.optimization_settings.get('optimizer', 'SGD'),
                 'lr0': self.optimization_settings.get('learning_rate', 0.01),
                 'save': True,
-                'project': 'runs/train',
+                'project': os.path.join(self.dataset_info.get('path', ''), 'runs/train'),
                 'name': 'exp',
                 'exist_ok': True
             }
