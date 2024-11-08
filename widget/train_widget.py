@@ -966,14 +966,28 @@ class TrainWidget(QtWidgets.QWidget):
                 self.cmbDeviceSelection.setCurrentText("本地CPU")
 
     def update_training_status(self, status):
-        print(f"Received status update: {status}")  # 添加调试输出
+        """更新训练状态显示"""
         try:
+            print(f"Received status update: {status}")
+            
+            # 更新所有状态标签
             for key, value in status.items():
                 if key in self.status_labels:
                     self.status_labels[key]['value'].setText(str(value))
-                    print(f"Updated {key} to {value}")  # 添加调试输出
+                    print(f"Updated {key} to {value}")
+                    
+            # 更新图表
+            if 'loss' in status:
+                loss = float(status['loss'].replace(',', ''))
+                self.update_plots({
+                    'epoch': int(status['epoch'].split('/')[0]),
+                    'loss': loss,
+                    'f1_score': 0.0  # 暂时使用0.0，等待实际F1分数计算
+                })
+                
         except Exception as e:
             print(f"Error updating status: {str(e)}")
+            import traceback
             traceback.print_exc()
 
     def update_training_time(self, time_info):
