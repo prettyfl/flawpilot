@@ -288,7 +288,7 @@ class TrainingManager(QObject):
                     # 发送状态更新
                     self.training_status_updated.emit(status)
                     
-                    # 更新训练指标
+                    # 更新训练指标用于绘图
                     metrics_data = {
                         'epoch': trainer.epoch,
                         'loss': total_loss,

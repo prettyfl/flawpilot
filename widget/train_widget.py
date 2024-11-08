@@ -429,9 +429,18 @@ class TrainWidget(QtWidgets.QWidget):
         
         # 学习率显示
         self.status_labels['learning_rate'] = self._create_status_label("学习率:", "0.000000")
+
+        # 回归损失显示
+        self.status_labels['box_loss'] = self._create_status_label("box损失:", "0.0000")
+
+        # 分类损失显示
+        self.status_labels['cls_loss'] = self._create_status_label("cls损失:", "0.0000")
         
-        # 损失值显示
-        self.status_labels['loss'] = self._create_status_label("损失值:", "0.0000")
+        # 回归损失显示
+        self.status_labels['dfl_loss'] = self._create_status_label("dfl损失:", "0.0000")
+
+        # 总损失显示
+        self.status_labels['total_loss'] = self._create_status_label("总损失:", "0.0000")   
         
         # 已用时间显示
         self.status_labels['elapsed_time'] = self._create_status_label("已用时间:", "00:00:00")
