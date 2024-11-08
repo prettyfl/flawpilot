@@ -6,6 +6,7 @@ import os
 import yaml
 import time
 from train_manager import TrainManager
+from ultralytics import YOLO
 
 class TrainingThread(QThread):
     progress_signal = pyqtSignal(dict)
@@ -92,15 +93,10 @@ class TrainingManager(QObject):
         self._dataset_info = dataset_info
 
     def start_training(self):
-        # 添加状态检查，避免重复启动
         if hasattr(self, '_training_started') and self._training_started:
             print("Training already in progress")
-            return
+            return False
         
-        if self.is_training and not self.is_paused:
-            self.pause_training()
-            return
-            
         try:
             print("Starting training process...")
             self._training_started = True
@@ -128,12 +124,15 @@ class TrainingManager(QObject):
             # 启动训练线程
             self.training_thread.start()
             self.training_started.emit()
-                
+            return True
+            
         except Exception as e:
             self.is_training = False
+            self._training_started = False
             error_msg = f"Training failed to start: {str(e)}"
             print(error_msg)
             self.training_error.emit(error_msg)
+            return False
 
     def _handle_training_error(self, error_msg):
         """处理训练线程中的错误"""
@@ -147,15 +146,7 @@ class TrainingManager(QObject):
         self.training_completed.emit()
 
     def train_yolo(self):
-        if hasattr(self, '_yolo_training'):
-            print("YOLOv8 training already in progress")
-            return
-        
-        self._yolo_training = True
         try:
-            from ultralytics import YOLO
-            import yaml
-            
             # 1. 确保数据集路径正确
             base_path = self.dataset_info['processed_path']
             dataset_structure = {
@@ -224,45 +215,69 @@ class TrainingManager(QObject):
             optimizer_name = self.training_params.get('optimizer', 'SGD').lower()
             optimizer_name = optimizer_map.get(optimizer_name, 'SGD')
             
-            # 准备训练配置
+            # 创建模型
+            model = YOLO('yolov8n.pt')
+            
+            # 配置训练参数，移除 callbacks 参数
             train_args = {
-                'data': yaml_path,
+                'data': os.path.join(self.dataset_info['processed_path'], 'data.yaml'),
                 'epochs': self.training_params.get('epochs', 100),
-                'imgsz': self.training_params['image_size']['width'],
+                'imgsz': self.training_params.get('image_size', {}).get('width', 416),
                 'batch': self.training_params.get('batch_size', 32),
-                'device': 'cpu' if self.training_params['device'] == '本地CPU' else 'cuda',
-                'optimizer': optimizer_name,  # 使用转换后的优化器名称
-                'lr0': self.training_params.get('learning_rate', 0.01),
+                'device': 'cuda' if self.training_params.get('device') == '本地GPU' else 'cpu',
+                'optimizer': self.training_params.get('optimizer', 'SGD'),
+                'lr0': float(self.training_params.get('learning_rate', 0.001)),
                 'workers': 8,
                 'pretrained': True,
-                'project': os.path.join(base_path, 'runs/train'),
+                'project': os.path.join(self.dataset_info['processed_path'], 'runs/train'),
                 'name': 'exp',
                 'exist_ok': True
             }
-            
+
             print("\nStarting YOLOv8 training with configuration:")
             for key, value in train_args.items():
                 print(f"  {key}: {value}")
-            
-            print(f"\nUsing optimizer: {optimizer_name}")
-            
-            # 创建并训练模型
-            model = YOLO('yolov8n.pt')
+
+            # 使用模型的 add_callback 方法添加回调
+            def on_train_epoch_end(trainer):
+                try:
+                    metrics = trainer.metrics
+                    status = {
+                        'epoch': trainer.epoch,
+                        'iteration': trainer.epoch * len(trainer.train_loader),
+                        'total_iterations': trainer.epochs * len(trainer.train_loader),
+                        'learning_rate': trainer.optimizer.param_groups[0]['lr'],
+                        'loss': metrics.get('train/box_loss', 0.0)
+                    }
+                    self.training_status_updated.emit(status)
+                    
+                    # 更新训练指标
+                    metrics_data = {
+                        'epoch': trainer.epoch,
+                        'loss': metrics.get('train/box_loss', 0.0),
+                        'f1_score': metrics.get('metrics/mAP50-95', 0.0)
+                    }
+                    self.metrics_updated.emit(metrics_data)
+                    
+                except Exception as e:
+                    print(f"Error in callback: {str(e)}")
+                    import traceback
+                    traceback.print_exc()
+
+            # 添加回调
+            model.add_callback('on_train_epoch_end', on_train_epoch_end)
+
+            # 开始训练
             results = model.train(**train_args)
             
-            print("\nYOLOv8 training completed successfully")
-            self.training_completed.emit()
+            print("Training completed successfully")
             return results
-            
+
         except Exception as e:
             error_msg = f"Error in YOLOv8 training: {str(e)}"
             print(error_msg)
-            import traceback
-            traceback.print_exc()
             self.training_error.emit(error_msg)
             raise
-        finally:
-            self._yolo_training = False
 
     def pause_training(self):
         if self.is_training and not self.is_paused:
@@ -338,11 +353,8 @@ class TrainingManager(QObject):
     def _handle_status_update(self, status):
         """处理训练状态更新信号"""
         try:
-            # 从训练参数中获取总epochs数
-            total_epochs = self.training_params.get('epochs', 100)
-            
             formatted_status = {
-                'epoch': f"{status.get('epoch', 0)}/{total_epochs}",
+                'epoch': f"{status.get('epoch', 0)}/{self.training_params.get('epochs', 100)}",
                 'iteration': f"{status.get('iteration', 0)}/{status.get('total_iterations', '-')}",
                 'learning_rate': f"{status.get('learning_rate', 0.0):.6f}",
                 'loss': f"{status.get('loss', 0.0):.4f}"

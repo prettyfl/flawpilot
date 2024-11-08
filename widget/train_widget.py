@@ -8,6 +8,7 @@ from matplotlib.figure import Figure
 import numpy as np
 from PyQt5.QtWidgets import QFileDialog, QMessageBox, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QCheckBox
 import paramiko
+import traceback
 
 # 获取项目根目录
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -469,6 +470,11 @@ class TrainWidget(QtWidgets.QWidget):
         self.epochs_input.editingFinished.connect(self.updateOptimizationSettings)
         self.iterations_input.editingFinished.connect(self.updateOptimizationSettings)
         self.learning_rate_input.editingFinished.connect(self.updateOptimizationSettings)
+
+        # 添加信号连接
+        self.training_manager.training_status_updated.connect(self.update_training_status)
+        self.training_manager.training_time_updated.connect(self.update_training_time)
+        self.training_manager.metrics_updated.connect(self.update_plots)
 
     def _create_status_label(self, title, initial_value=""):
         """创建状态显示的标签布局"""
@@ -960,25 +966,14 @@ class TrainWidget(QtWidgets.QWidget):
                 self.cmbDeviceSelection.setCurrentText("本地CPU")
 
     def update_training_status(self, status):
-        """更新训练状态显示"""
+        print(f"Received status update: {status}")  # 添加调试输出
         try:
-            # 确保所有状态值都转换为字符串
-            if 'epoch' in status:
-                self.status_labels['epoch']['value'].setText(str(status['epoch']))
-            if 'learning_rate' in status:
-                self.status_labels['learning_rate']['value'].setText(str(status['learning_rate']))
-            if 'loss' in status:
-                self.status_labels['loss']['value'].setText(str(status['loss']))
-            if 'elapsed_time' in status:
-                self.status_labels['elapsed_time']['value'].setText(str(status['elapsed_time']))
-            if 'remaining_time' in status:
-                self.status_labels['remaining_time']['value'].setText(str(status['remaining_time']))
-            if 'avg_epoch_time' in status:
-                self.status_labels['avg_epoch_time']['value'].setText(str(status['avg_epoch_time']))
-            
+            for key, value in status.items():
+                if key in self.status_labels:
+                    self.status_labels[key]['value'].setText(str(value))
+                    print(f"Updated {key} to {value}")  # 添加调试输出
         except Exception as e:
-            print(f"更新训练状态显示时出错: {str(e)}")
-            import traceback
+            print(f"Error updating status: {str(e)}")
             traceback.print_exc()
 
     def update_training_time(self, time_info):
