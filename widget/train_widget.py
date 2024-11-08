@@ -368,11 +368,11 @@ class TrainWidget(QtWidgets.QWidget):
         self.device_selection_layout.addStretch()
         self.train_setting_layout.addLayout(self.device_selection_layout)
 
-                # 在训练设置组中添加预训练权重选择
+        # 在训练设置组中添加预训练权重选择
         self.pretrained_layout = QtWidgets.QHBoxLayout()
         self.pretrained_label = QtWidgets.QLabel("预训练权重:")
         self.pretrained_path = QtWidgets.QLineEdit()
-        self.pretrained_path.setPlaceholderText("使用官方权重或选择自定义权重文件")
+        self.pretrained_path.setPlaceholderText("使用官方权重")
         self.pretrained_button = QtWidgets.QPushButton("浏览")
         self.pretrained_button.clicked.connect(self.select_pretrained_weights)
         
@@ -556,7 +556,7 @@ class TrainWidget(QtWidgets.QWidget):
             QtWidgets.QMessageBox.information(
                 self,
                 "训练开始",
-                "训练过程已启动。"
+                "训练过程已启动，模型加载需要一定时间，请耐心等待。大约3-5分钟后，可在训练状态中查看训练进度。"
             )
             
         except Exception as e:
@@ -1099,6 +1099,7 @@ class TrainWidget(QtWidgets.QWidget):
             
         # 训练设置区域 - 只添加设备选择，不包括训练控制按钮
         self.lockable_widgets.append(self.cmbDeviceSelection)
+        self.lockable_widgets.append(self.pretrained_path)
 
     def lock_training_ui(self):
         """在训练开始时锁定UI元素"""
