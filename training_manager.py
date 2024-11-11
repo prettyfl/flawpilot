@@ -411,8 +411,9 @@ class TrainingManager(QObject):
             # 计算并发送指标更新
             metrics = {
                 'epoch': status.get('epoch', 0),
-                'loss': status.get('loss', 0.0),
-                'f1_score': self._calculate_f1_score() if hasattr(self, '_calculate_f1_score') else 0.0
+                'train_loss': status.get('train_loss', 0.0),
+                'val_loss': status.get('val_loss', 0.0),
+                'map50': status.get('map50', 0.0)  # 添加map50
             }
             self.metrics_updated.emit(metrics)
             

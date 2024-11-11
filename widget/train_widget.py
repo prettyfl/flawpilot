@@ -117,9 +117,10 @@ class TrainWidget(QtWidgets.QWidget):
         self.ssh_client = None
 
         # 添加用于存储训练指标的列表
-        self.loss_values = []
-        self.f1_values = []
         self.epochs = []
+        self.train_loss_values = []
+        self.val_loss_values = []
+        self.map50_values = []      
         
         # 确保 training_manager 已经正确初始化后再连接信号
         if hasattr(self.training_manager, 'metrics_updated'):
@@ -418,15 +419,15 @@ class TrainWidget(QtWidgets.QWidget):
         self.loss_canvas = FigureCanvas(self.loss_fig)
         self.middle_layout.addWidget(self.loss_canvas)
 
-        # 创建F1分数图表
-        self.f1_fig = Figure(figsize=(4, 3), dpi=100)
-        self.f1_ax = self.f1_fig.add_subplot(111)
-        self.f1_ax.set_xlabel('Epoch')
-        self.f1_ax.set_ylabel('F1 Score')
-        self.f1_ax.set_title('F1 Score')
-        self.f1_ax.grid(True)
-        self.f1_canvas = FigureCanvas(self.f1_fig)
-        self.middle_layout.addWidget(self.f1_canvas)
+        # 创建mAP50图表（替换原来的F1分数图表）
+        self.map_fig = Figure(figsize=(4, 3), dpi=100)
+        self.map_ax = self.map_fig.add_subplot(111)
+        self.map_ax.set_xlabel('Epoch')
+        self.map_ax.set_ylabel('mAP50')
+        self.map_ax.set_title('mAP50')
+        self.map_ax.grid(True)
+        self.map_canvas = FigureCanvas(self.map_fig)
+        self.middle_layout.addWidget(self.map_canvas)
 
         # 创建右侧容器
         self.right_container = QtWidgets.QWidget()
@@ -520,7 +521,7 @@ class TrainWidget(QtWidgets.QWidget):
         
         # 返回包含所有必要信息的字典
         return {
-            'layout': layout,        # 实际的布局对象
+            'layout': layout,        # 实��的布局对象
             'title': title_label,    # 标题标签
             'value': value_label     # 值标签
         }
@@ -803,7 +804,7 @@ class TrainWidget(QtWidgets.QWidget):
             QMessageBox.critical(self, "错误", f"导入模型时发生错误：{str(e)}")
 
     def show_custom_model_params(self):
-        # 创建一个对话框来输入自定义模型参数
+        # 创建一个对话框来输入���定义模型参数
         dialog = QtWidgets.QDialog(self)
         dialog.setWindowTitle("自定义模型参数")
         layout = QtWidgets.QVBoxLayout()
@@ -1033,13 +1034,18 @@ class TrainWidget(QtWidgets.QWidget):
         try:
             # 更新数据列表
             self.epochs.append(metrics['epoch'])
-            self.train_loss_values.append(metrics['train_loss'])
-            self.val_loss_values.append(metrics['val_loss'])  # 添加验证loss
-            self.f1_values.append(metrics['f1_score'])
+            self.train_loss_values.append(metrics.get('train_loss', 0.0))
+            self.val_loss_values.append(metrics.get('val_loss', 0.0))
+            
+            # 从box_loss、cls_loss和dfl_loss计算总mAP50
+            # YOLOv8的mAP50通常在验证阶段计算
+            # 这里我们可以用一个临时的计算方法或者使用0作为占位符
+            current_map50 = metrics.get('map50', 0.0)  # 如果没有map50，默认为0
+            self.map50_values.append(current_map50)
 
             # 清除旧图
             self.loss_ax.clear()
-            self.f1_ax.clear()
+            self.map_ax.clear()
 
             # 重新绘制损失函数图（训练集和验证集）
             self.loss_ax.plot(self.epochs, self.train_loss_values, 'b-', label='Train Loss', linewidth=1.5)
@@ -1050,7 +1056,7 @@ class TrainWidget(QtWidgets.QWidget):
             self.loss_ax.grid(True, linestyle='--', alpha=0.7)
             self.loss_ax.legend(loc='upper right')
 
-            # 设置y轴范围，确保能看到细微变化
+            # 设置y轴范围（loss图）
             if len(self.train_loss_values) > 1:
                 # 获取所有非零loss值
                 all_losses = [x for x in self.train_loss_values if x != 0]
@@ -1063,22 +1069,24 @@ class TrainWidget(QtWidgets.QWidget):
                     # 设置合理的y轴范围
                     y_min = min_loss * 0.9 if min_loss > 0 else 0
                     y_max = max_loss * 1.1
-                    
                     self.loss_ax.set_ylim([y_min, y_max])
-                else:  # 如果所有loss都是0
-                    self.loss_ax.set_ylim([0, 1])  # 设置默认范围
+                else:
+                    self.loss_ax.set_ylim([0, 1])
 
-            # 重新绘制F1分数图（保持不变）
-            self.f1_ax.plot(self.epochs, self.f1_values, 'g-', label='F1', linewidth=1.5)
-            self.f1_ax.set_xlabel('Epoch')
-            self.f1_ax.set_ylabel('F1 Score')
-            self.f1_ax.set_title('F1 Score')
-            self.f1_ax.grid(True, linestyle='--', alpha=0.7)
-            self.f1_ax.legend(loc='lower right')
+            # 重新绘制mAP50图
+            self.map_ax.plot(self.epochs, self.map50_values, 'g-', label='mAP50', linewidth=1.5)
+            self.map_ax.set_xlabel('Epoch')
+            self.map_ax.set_ylabel('mAP50')
+            self.map_ax.set_title('mAP50')
+            self.map_ax.grid(True, linestyle='--', alpha=0.7)
+            self.map_ax.legend(loc='lower right')
+            
+            # 设置mAP50图的y轴范围（0-1）
+            self.map_ax.set_ylim([0, 1])
 
             # 刷新画布
             self.loss_canvas.draw()
-            self.f1_canvas.draw()
+            self.map_canvas.draw()
 
         except Exception as e:
             print(f"Error updating plots: {str(e)}")
