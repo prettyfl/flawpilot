@@ -264,21 +264,25 @@ class TrainingManager(QObject):
                             avg_epoch_time = 0
                             estimated_remaining = 0
 
-                        # 获取训练指标
-                        box_loss = float(trainer.loss_items[0] if trainer.loss_items is not None else 0)
-                        cls_loss = float(trainer.loss_items[1] if trainer.loss_items is not None else 0)
-                        dfl_loss = float(trainer.loss_items[2] if trainer.loss_items is not None else 0)
-                        total_loss = box_loss + cls_loss + dfl_loss
+                        # 获取训练和验证loss
+                        train_box_loss = float(trainer.loss_items[0] if trainer.loss_items is not None else 0)
+                        train_cls_loss = float(trainer.loss_items[1] if trainer.loss_items is not None else 0)
+                        train_dfl_loss = float(trainer.loss_items[2] if trainer.loss_items is not None else 0)
+                        train_total_loss = train_box_loss + train_cls_loss + train_dfl_loss
+
+                        # 从trainer.metrics中获取验证loss
+                        val_total_loss = trainer.metrics.get('val/loss', 0.0)
 
                         # 准备状态信息
                         status = {
                             'epoch': f"{current_epoch + 1}/{self.total_epochs}",
                             'iteration': f"{(current_epoch + 1) * len(trainer.train_loader)}/{self.total_epochs * len(trainer.train_loader)}",
                             'learning_rate': f"{trainer.optimizer.param_groups[0]['lr']:.6f}",
-                            'box_loss': f"{box_loss:.4f}",
-                            'cls_loss': f"{cls_loss:.4f}",
-                            'dfl_loss': f"{dfl_loss:.4f}",
-                            'total_loss': f"{total_loss:.4f}",
+                            'box_loss': f"{train_box_loss:.4f}",
+                            'cls_loss': f"{train_cls_loss:.4f}",
+                            'dfl_loss': f"{train_dfl_loss:.4f}",
+                            'train_loss': f"{train_total_loss:.4f}",
+                            'val_loss': f"{val_total_loss:.4f}",
                             'elapsed_time': time.strftime('%H:%M:%S', time.gmtime(elapsed_time)),
                             'remaining_time': time.strftime('%H:%M:%S', time.gmtime(estimated_remaining)),
                             'avg_epoch_time': time.strftime('%H:%M:%S', time.gmtime(avg_epoch_time))
@@ -290,10 +294,12 @@ class TrainingManager(QObject):
                         # 更新训练指标用于绘图
                         metrics_data = {
                             'epoch': current_epoch,
-                            'loss': total_loss,
+                            'train_loss': train_total_loss,
+                            'val_loss': val_total_loss,
                             'f1_score': trainer.metrics.get('metrics/mAP50-95', 0.0)
                         }
                         self.metrics_updated.emit(metrics_data)
+                        self.training_status_updated.emit(status)
                         
                         # 更新最后更新时间
                         self.last_update_time = current_time

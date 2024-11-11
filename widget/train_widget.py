@@ -145,6 +145,11 @@ class TrainWidget(QtWidgets.QWidget):
         # 添加数据集信息属性
         self.dataset_info = None
 
+        # 初始化数据列表
+        self.train_loss_values = []
+        self.val_loss_values = []  # 新增验证loss列表
+        self.f1_values = []
+
     def setupUi(self):
         self.setObjectName("TrainWidget")
         self.resize(1280, 800)
@@ -408,7 +413,7 @@ class TrainWidget(QtWidgets.QWidget):
         self.loss_ax = self.loss_fig.add_subplot(111)
         self.loss_ax.set_xlabel('Epoch')
         self.loss_ax.set_ylabel('Loss')
-        self.loss_ax.set_title("Training Loss")
+        self.loss_ax.set_title("Training and Validation Loss")
         self.loss_ax.grid(True)
         self.loss_canvas = FigureCanvas(self.loss_fig)
         self.middle_layout.addWidget(self.loss_canvas)
@@ -453,7 +458,7 @@ class TrainWidget(QtWidgets.QWidget):
         self.status_labels['dfl_loss'] = self._create_status_label("dfl损失:", "0.0000")
 
         # 总损失显示
-        self.status_labels['total_loss'] = self._create_status_label("总损失:", "0.0000")   
+        self.status_labels['train_loss'] = self._create_status_label("总损失:", "0.0000")   
         
         # 已用时间显示
         self.status_labels['elapsed_time'] = self._create_status_label("已用时间:", "00:00:00")
@@ -1028,28 +1033,48 @@ class TrainWidget(QtWidgets.QWidget):
         try:
             # 更新数据列表
             self.epochs.append(metrics['epoch'])
-            self.loss_values.append(metrics['loss'])
+            self.train_loss_values.append(metrics['train_loss'])
+            self.val_loss_values.append(metrics['val_loss'])  # 添加验证loss
             self.f1_values.append(metrics['f1_score'])
 
             # 清除旧图
             self.loss_ax.clear()
             self.f1_ax.clear()
 
-            # 重新绘制损失函数图
-            self.loss_ax.plot(self.epochs, self.loss_values, 'b-', label='Loss')
+            # 重新绘制损失函数图（训练集和验证集）
+            self.loss_ax.plot(self.epochs, self.train_loss_values, 'b-', label='Train Loss', linewidth=1.5)
+            self.loss_ax.plot(self.epochs, self.val_loss_values, 'r--', label='Val Loss', linewidth=1.5)
             self.loss_ax.set_xlabel('Epoch')
             self.loss_ax.set_ylabel('Loss')
-            self.loss_ax.set_title('Training Loss')
-            self.loss_ax.grid(True)
-            self.loss_ax.legend()
+            self.loss_ax.set_title('Training and Validation Loss')
+            self.loss_ax.grid(True, linestyle='--', alpha=0.7)
+            self.loss_ax.legend(loc='upper right')
 
-            # 重新绘制F1分数图
-            self.f1_ax.plot(self.epochs, self.f1_values, 'r-', label='F1')
+            # 设置y轴范围，确保能看到细微变化
+            if len(self.train_loss_values) > 1:
+                # 获取所有非零loss值
+                all_losses = [x for x in self.train_loss_values if x != 0]
+                all_losses.extend([x for x in self.val_loss_values if x != 0])
+                
+                if all_losses:  # 如果存在非零loss值
+                    min_loss = min(all_losses)
+                    max_loss = max(all_losses)
+                    
+                    # 设置合理的y轴范围
+                    y_min = min_loss * 0.9 if min_loss > 0 else 0
+                    y_max = max_loss * 1.1
+                    
+                    self.loss_ax.set_ylim([y_min, y_max])
+                else:  # 如果所有loss都是0
+                    self.loss_ax.set_ylim([0, 1])  # 设置默认范围
+
+            # 重新绘制F1分数图（保持不变）
+            self.f1_ax.plot(self.epochs, self.f1_values, 'g-', label='F1', linewidth=1.5)
             self.f1_ax.set_xlabel('Epoch')
             self.f1_ax.set_ylabel('F1 Score')
             self.f1_ax.set_title('F1 Score')
-            self.f1_ax.grid(True)
-            self.f1_ax.legend()
+            self.f1_ax.grid(True, linestyle='--', alpha=0.7)
+            self.f1_ax.legend(loc='lower right')
 
             # 刷新画布
             self.loss_canvas.draw()
@@ -1057,6 +1082,8 @@ class TrainWidget(QtWidgets.QWidget):
 
         except Exception as e:
             print(f"Error updating plots: {str(e)}")
+            import traceback
+            traceback.print_exc()
 
     def setup_lockable_widgets(self):
         """设置需要在训练时锁定的控件列表"""
