@@ -287,7 +287,7 @@ class TrainingManager(QObject):
                         if val_loader is not None:
                             val_losses = self.calculate_validation_loss(trainer, trainer.model, val_loader)
                             if val_losses:
-                                val_total_loss = val_losses['val_total_loss']
+                                val_total_loss = val_losses['val_loss']
                                 print(f"\nValidation losses at epoch {current_epoch}:")
                                 print(f"  Box loss: {val_losses['val_box_loss']:.4f}")
                                 print(f"  Cls loss: {val_losses['val_cls_loss']:.4f}")
@@ -360,7 +360,7 @@ class TrainingManager(QObject):
         if self.is_training and not self.is_paused:
             try:
                 self.is_paused = True
-                # 根据训练模式选择暂停方法
+                # 根据训练模式��择暂停方法
                 if self.train_manager.training_settings.get('device', '').startswith('云端'):
                     self.train_manager.pause_cloud_training()
                 else:
@@ -589,78 +589,97 @@ class TrainingManager(QObject):
                         images = batch['img']
                         if isinstance(images, torch.ByteTensor):
                             images = images.float() / 255.0
-                        images = images.to(trainer.device)
+                        
+                        device = next(model.parameters()).device
+                        images = images.to(device)
                         
                         # 2. 准备目标数据
-                        batch_idx_tensor = batch['batch_idx'].to(trainer.device)
-                        cls_tensor = batch['cls'].to(trainer.device)
-                        bboxes_tensor = batch['bboxes'].to(trainer.device)
+                        batch_idx_tensor = batch['batch_idx'].to(device)
+                        cls_tensor = batch['cls'].to(device)
+                        bboxes_tensor = batch['bboxes'].to(device)
                         
                         # 3. 转换数据类型
                         batch_idx_tensor = batch_idx_tensor.float()
                         cls_tensor = cls_tensor.float()
                         bboxes_tensor = bboxes_tensor.float()
                         
-                        # 4. 调整维度以匹配YOLOv8的期望格式
+                        # 4. 创建目标张量
                         num_targets = len(batch_idx_tensor)
                         if num_targets > 0:
-                            # 创建正确形状的目标张量
-                            targets_reshaped = torch.zeros((num_targets, 6), device=trainer.device)
-                            targets_reshaped[:, 0] = batch_idx_tensor  # 图像索引
-                            targets_reshaped[:, 1] = cls_tensor.squeeze(-1)  # 类别
-                            targets_reshaped[:, 2:] = bboxes_tensor  # 边界框坐标
+                            targets_reshaped = torch.zeros((num_targets, 6), device=device)
+                            targets_reshaped[:, 0] = batch_idx_tensor
+                            targets_reshaped[:, 1] = cls_tensor.squeeze(-1)
+                            targets_reshaped[:, 2:] = bboxes_tensor
                             
                             # 5. 前向传播
                             preds = model(images)
                             
-                            # 6. 计算损失
-                            if hasattr(model, 'module'):
-                                loss, loss_items = model.module.loss(preds, targets_reshaped)
-                            else:
-                                loss, loss_items = model.loss(preds, targets_reshaped)
+                            # 打印预测输出的详细信息
+                            if isinstance(preds, tuple) and len(preds) == 2:
+                                pred_distri, pred_scores = preds
+                                print(f"\nPrediction details for batch {batch_idx}:")
+                                print(f"pred_distri shape: {pred_distri.shape}")
+                                if isinstance(pred_scores, list):
+                                    print("pred_scores shapes:")
+                                    for i, p in enumerate(pred_scores):
+                                        print(f"  score {i}: {p.shape}")
+                                else:
+                                    print(f"pred_scores shape: {pred_scores.shape}")
                             
-                            # 7. 累加损失
-                            total_loss += float(loss.item())
-                            box_loss += float(loss_items[0].item())
-                            cls_loss += float(loss_items[1].item())
-                            dfl_loss += float(loss_items[2].item())
-                            num_batches += 1
+                            # 6. 准备损失计算的输入
+                            try:
+                                # 创建一个包含所有必要信息的批次字典
+                                batch_dict = {
+                                    'batch_idx': batch_idx_tensor,
+                                    'cls': cls_tensor,
+                                    'bboxes': bboxes_tensor,
+                                    'img': images,
+                                    'targets': targets_reshaped
+                                }
+                                
+                                # 计算损失
+                                if hasattr(model, 'module'):
+                                    loss, loss_items = model.module.criterion(preds, batch_dict)
+                                else:
+                                    loss, loss_items = model.criterion(preds, batch_dict)
+                                
+                                # 7. 累加损失
+                                if isinstance(loss, torch.Tensor):
+                                    total_loss += float(loss.item())
+                                    if isinstance(loss_items, (list, tuple)) and len(loss_items) >= 3:
+                                        box_loss += float(loss_items[0].item())
+                                        cls_loss += float(loss_items[1].item())
+                                        dfl_loss += float(loss_items[2].item())
+                                    num_batches += 1
+                                    
+                                    print(f"\nBatch {batch_idx} losses:")
+                                    print(f"  Total loss: {float(loss.item()):.4f}")
+                                    print(f"  Box loss: {float(loss_items[0].item()):.4f}")
+                                    print(f"  Cls loss: {float(loss_items[1].item()):.4f}")
+                                    print(f"  Dfl loss: {float(loss_items[2].item()):.4f}")
+                                
+                            except Exception as e:
+                                print(f"Error computing loss for batch {batch_idx}: {str(e)}")
+                                print(f"Targets shape: {targets_reshaped.shape}")
+                                print(f"Batch size: {images.shape[0]}")
+                                continue
                             
-                            print(f"\nBatch {batch_idx} processed successfully:")
-                            print(f"Images shape: {images.shape}")
-                            print(f"Targets shape: {targets_reshaped.shape}")
-                            print(f"Loss: {float(loss.item()):.4f}")
-                        
                     except Exception as e:
                         print(f"Error processing batch {batch_idx}: {str(e)}")
-                        print(f"Shapes:")
-                        print(f"Images: {images.shape}")
-                        print(f"Batch_idx: {batch_idx_tensor.shape}")
-                        print(f"Cls: {cls_tensor.shape}")
-                        print(f"Bboxes: {bboxes_tensor.shape}")
+                        import traceback
+                        traceback.print_exc()
                         continue
 
-            # 计算平均损失
-            if num_batches > 0:
-                avg_total_loss = total_loss / num_batches
-                avg_box_loss = box_loss / num_batches
-                avg_cls_loss = cls_loss / num_batches
-                avg_dfl_loss = dfl_loss / num_batches
+                # 返回平均损失
+                if num_batches > 0:
+                    return {
+                        'val_loss': total_loss / num_batches,
+                        'val_box_loss': box_loss / num_batches,
+                        'val_cls_loss': cls_loss / num_batches,
+                        'val_dfl_loss': dfl_loss / num_batches
+                    }
                 
-                print(f"\nValidation Results:")
-                print(f"Average Loss: {avg_total_loss:.4f}")
-                print(f"Box Loss: {avg_box_loss:.4f}")
-                print(f"Cls Loss: {avg_cls_loss:.4f}")
-                print(f"DFL Loss: {avg_dfl_loss:.4f}")
-                
-                return {
-                    'val_loss': avg_total_loss,
-                    'val_box_loss': avg_box_loss,
-                    'val_cls_loss': avg_cls_loss,
-                    'val_dfl_loss': avg_dfl_loss
-                }
-            
-            return None
+                return None
 
         except Exception as e:
             print(f"Error in validation: {str(e)}")
@@ -671,6 +690,12 @@ class TrainingManager(QObject):
 def compute_loss(preds, targets, model):
     """计算损失"""
     try:
+        if not isinstance(preds, (torch.Tensor, list)):
+            raise ValueError(f"Invalid predictions type: {type(preds)}")
+            
+        if not isinstance(targets, torch.Tensor):
+            raise ValueError(f"Invalid targets type: {type(targets)}")
+            
         if hasattr(model, 'module'):
             loss_items = model.module.loss(preds, targets)
         else:
@@ -680,17 +705,21 @@ def compute_loss(preds, targets, model):
         if isinstance(loss_items, tuple):
             loss, loss_items = loss_items
         else:
-            loss = loss_items.sum()
+            loss = loss_items.sum() if isinstance(loss_items, torch.Tensor) else sum(loss_items)
             
         # 确保loss是标量
         if isinstance(loss, torch.Tensor):
             loss = loss.float()
+            
+        # 验证返回值
+        if not isinstance(loss, (float, torch.Tensor)):
+            raise ValueError(f"Invalid loss type: {type(loss)}")
         
         return loss, loss_items
         
     except Exception as e:
         print(f"Error in compute_loss: {str(e)}")
-        raise e
+        raise
 
 
 
