@@ -304,6 +304,8 @@ class DatasetImportDialog(QDialog):
         button_layout.addWidget(self.cancel_btn)
         left_layout.addLayout(button_layout)
         
+        left_layout.addStretch()
+        
         # 右侧预览区域
         right_layout = QVBoxLayout()
         
