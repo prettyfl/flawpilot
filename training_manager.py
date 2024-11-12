@@ -360,7 +360,7 @@ class TrainingManager(QObject):
         if self.is_training and not self.is_paused:
             try:
                 self.is_paused = True
-                # 根据训练模式��择暂停方法
+                # 根据训练模式择暂停方法
                 if self.train_manager.training_settings.get('device', '').startswith('云端'):
                     self.train_manager.pause_cloud_training()
                 else:
@@ -645,18 +645,35 @@ class TrainingManager(QObject):
                                 
                                 # 7. 累加损失
                                 if isinstance(loss, torch.Tensor):
-                                    total_loss += float(loss.item())
-                                    if isinstance(loss_items, (list, tuple)) and len(loss_items) >= 3:
-                                        box_loss += float(loss_items[0].item())
-                                        cls_loss += float(loss_items[1].item())
-                                        dfl_loss += float(loss_items[2].item())
+                                    # 使用损失权重
+                                    box_weight = 7.5  # 边界框损失权重
+                                    cls_weight = 0.5  # 分类损失权重
+                                    dfl_weight = 1.5  # DFL损失权重
+                                    
+                                    # 获取各个损失项
+                                    batch_box_loss = float(loss_items[0].item())
+                                    batch_cls_loss = float(loss_items[1].item())
+                                    batch_dfl_loss = float(loss_items[2].item())
+                                    
+                                    # 计算加权总损失
+                                    batch_total_loss = (
+                                        box_weight * batch_box_loss + 
+                                        cls_weight * batch_cls_loss + 
+                                        dfl_weight * batch_dfl_loss
+                                    )
+                                    
+                                    # 累加损失
+                                    total_loss += batch_total_loss
+                                    box_loss += batch_box_loss
+                                    cls_loss += batch_cls_loss
+                                    dfl_loss += batch_dfl_loss
                                     num_batches += 1
                                     
                                     print(f"\nBatch {batch_idx} losses:")
-                                    print(f"  Total loss: {float(loss.item()):.4f}")
-                                    print(f"  Box loss: {float(loss_items[0].item()):.4f}")
-                                    print(f"  Cls loss: {float(loss_items[1].item()):.4f}")
-                                    print(f"  Dfl loss: {float(loss_items[2].item()):.4f}")
+                                    print(f"  Box loss: {batch_box_loss:.4f}")
+                                    print(f"  Cls loss: {batch_cls_loss:.4f}")
+                                    print(f"  Dfl loss: {batch_dfl_loss:.4f}")
+                                    print(f"  Total weighted loss: {batch_total_loss:.4f}")
                                 
                             except Exception as e:
                                 print(f"Error computing loss for batch {batch_idx}: {str(e)}")
