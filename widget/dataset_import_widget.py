@@ -181,17 +181,6 @@ class DatasetImportDialog(QDialog):
         selection_group = QGroupBox("数据集选择")
         selection_layout = QVBoxLayout()
         
-        # 路径选择
-        path_layout = QHBoxLayout()
-        self.path_label = QLabel("数据集路径:")
-        self.path_edit = QLabel("未选择")
-        self.browse_btn = QPushButton("浏览")
-        self.browse_btn.clicked.connect(self.browse_dataset)
-        path_layout.addWidget(self.path_label)
-        path_layout.addWidget(self.path_edit, 1)
-        path_layout.addWidget(self.browse_btn)
-        selection_layout.addLayout(path_layout)
-        
         # 格式选择
         format_layout = QHBoxLayout()
         self.format_label = QLabel("数据集格式:")
@@ -202,6 +191,17 @@ class DatasetImportDialog(QDialog):
         format_layout.addWidget(self.format_combo)
         format_layout.addStretch()
         selection_layout.addLayout(format_layout)
+        
+        # 路径选择
+        path_layout = QHBoxLayout()
+        self.path_label = QLabel("数据集路径:")
+        self.path_edit = QLabel("未选择")
+        self.browse_btn = QPushButton("浏览")
+        self.browse_btn.clicked.connect(self.browse_dataset)
+        path_layout.addWidget(self.path_label)
+        path_layout.addWidget(self.path_edit, 1)
+        path_layout.addWidget(self.browse_btn)
+        selection_layout.addLayout(path_layout)
         
         selection_group.setLayout(selection_layout)
         left_layout.addWidget(selection_group)
