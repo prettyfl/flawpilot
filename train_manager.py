@@ -413,24 +413,24 @@ class TrainManager(QObject):
         # 训练完成后保存模型
         torch.save(self.model.state_dict(), 'custom_trained_model.pt')
 
-    def plot_training_progress(self):
-        # 使用matplotlib创建训练进度图
-        fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 10))
+    # def plot_training_progress(self):
+    #     # 使用matplotlib创建训练进度图
+    #     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 10))
         
-        epochs = range(1, len(self.training_status['loss']) + 1)
+    #     epochs = range(1, len(self.training_status['loss']) + 1)
         
-        ax1.plot(epochs, self.training_status['loss'], 'bo-')
-        ax1.set_title('Training Loss')
-        ax1.set_xlabel('Epochs')
-        ax1.set_ylabel('Loss')
+    #     ax1.plot(epochs, self.training_status['loss'], 'bo-')
+    #     ax1.set_title('Training Loss')
+    #     ax1.set_xlabel('Epochs')
+    #     ax1.set_ylabel('Loss')
 
-        ax2.plot(epochs, self.training_status['accuracy'], 'ro-')
-        ax2.set_title('Training Accuracy')
-        ax2.set_xlabel('Epochs')
-        ax2.set_ylabel('Accuracy')
+    #     ax2.plot(epochs, self.training_status['accuracy'], 'ro-')
+    #     ax2.set_title('Training Accuracy')
+    #     ax2.set_xlabel('Epochs')
+    #     ax2.set_ylabel('Accuracy')
 
-        plt.tight_layout()
-        return fig
+    #     plt.tight_layout()
+    #     return fig
 
     def update_custom_model_params(self, **kwargs):
         self.custom_model_params = kwargs

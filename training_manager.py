@@ -1,12 +1,12 @@
 # 训练管理器
 from PyQt5.QtCore import QObject, pyqtSignal, QThread
 import torch
-from sklearn.metrics import f1_score
 import os
 import yaml
 import time
 from train_manager import TrainManager
 from ultralytics import YOLO
+import math
 
 class TrainingThread(QThread):
     progress_signal = pyqtSignal(dict)
@@ -72,8 +72,9 @@ class TrainingManager(QObject):
         # 添加指标存储
         self.training_metrics = {
             'epochs': [],
-            'loss_values': [],
-            'f1_scores': []
+            'train_loss_values': [],
+            'val_loss_values': [],
+            'map50_values': []
         }
 
     @property
@@ -233,11 +234,16 @@ class TrainingManager(QObject):
                 'device': 'cuda' if self.training_params.get('device') == '本地GPU' else 'cpu',
                 'optimizer': self.training_params.get('optimizer', 'SGD'),
                 'lr0': float(self.training_params.get('learning_rate', 0.001)),
-                'workers': 8,
+                'workers': 4,
                 'pretrained': True,
                 'project': os.path.join(self.dataset_info['processed_path'], 'runs/train'),
                 'name': 'exp',
-                'exist_ok': True
+                'exist_ok': True,
+                'save_period': 1,  # 每个epoch保存一次模型
+                'verbose': True,  # 显示详细训练信息
+                'amp': False,  # 暂时关闭自动混合精度训练
+                'rect': False,  # 使用矩形训练
+                'cache': False,  # 禁用缓存
             }
 
             print("\nStarting YOLOv8 training with configuration:")
@@ -264,14 +270,40 @@ class TrainingManager(QObject):
                             avg_epoch_time = 0
                             estimated_remaining = 0
 
-                        # 获取训练和验证loss
+                        # 获取训练loss
                         train_box_loss = float(trainer.loss_items[0] if trainer.loss_items is not None else 0)
                         train_cls_loss = float(trainer.loss_items[1] if trainer.loss_items is not None else 0)
                         train_dfl_loss = float(trainer.loss_items[2] if trainer.loss_items is not None else 0)
                         train_total_loss = train_box_loss + train_cls_loss + train_dfl_loss
 
-                        # 从trainer.metrics中获取验证loss
-                        val_total_loss = trainer.metrics.get('val/loss', 0.0)
+                        # 直接使用trainer的验证数据加载器
+                        if hasattr(trainer, 'validator') and hasattr(trainer.validator, 'dataloader'):
+                            val_loader = trainer.validator.dataloader
+                        else:
+                            print("Warning: No validator dataloader found in trainer")
+                            val_loader = None
+
+                        # 计算验证loss
+                        if val_loader is not None:
+                            val_losses = self.calculate_validation_loss(trainer, trainer.model, val_loader)
+                            if val_losses:
+                                val_total_loss = val_losses['val_total_loss']
+                                print(f"\nValidation losses at epoch {current_epoch}:")
+                                print(f"  Box loss: {val_losses['val_box_loss']:.4f}")
+                                print(f"  Cls loss: {val_losses['val_cls_loss']:.4f}")
+                                print(f"  Dfl loss: {val_losses['val_dfl_loss']:.4f}")
+                                print(f"  Total loss: {val_total_loss:.4f}")
+                            else:
+                                val_total_loss = 0.0
+                        else:
+                            val_total_loss = 0.0
+
+                        # 打印完整的metrics信息用于调试
+                        print(f"Trainer metrics at epoch {current_epoch}:")
+                        print(f"All metrics: {trainer.metrics}")
+                        
+                        # 获取验证loss并打印
+                        print(f"Validation loss: {val_total_loss}")
 
                         # 准备状态信息
                         status = {
@@ -296,7 +328,7 @@ class TrainingManager(QObject):
                             'epoch': current_epoch,
                             'train_loss': train_total_loss,
                             'val_loss': val_total_loss,
-                            'f1_score': trainer.metrics.get('metrics/mAP50-95', 0.0)
+                            'map50': trainer.metrics.get('metrics/mAP50(B)', 0.0)
                         }
                         self.metrics_updated.emit(metrics_data)
                         self.training_status_updated.emit(status)
@@ -422,17 +454,17 @@ class TrainingManager(QObject):
             import traceback
             traceback.print_exc()
 
-    def _calculate_f1_score(self):
-        """计算F1分数"""
-        try:
-            if not hasattr(self.train_manager, 'model') or self.train_manager.model is None:
-                return 0.0
+    # def _calculate_f1_score(self):
+    #     """计算F1分数"""
+    #     try:
+    #         if not hasattr(self.train_manager, 'model') or self.train_manager.model is None:
+    #             return 0.0
                 
-            # 这里添加实际的F1分数计算逻辑
-            return 0.0  # 临时返回0
-        except Exception as e:
-            print(f"计算F1分数时出错: {str(e)}")
-            return 0.0
+    #         # 这里添加实际的F1分数计算逻辑
+    #         return 0.0  # 临时返回0
+    #     except Exception as e:
+    #         print(f"计算F1分数时出错: {str(e)}")
+    #         return 0.0
 
     @staticmethod
     def _format_time(seconds):
@@ -513,8 +545,9 @@ class TrainingManager(QObject):
             # 重置训练指标
             self.training_metrics = {
                 'epochs': [],
-                'loss_values': [],
-                'f1_scores': []
+                'train_loss_values': [],
+                'val_loss_values': [],
+                'map50_values': []
             }
             
             # 如果 train_manager 存在，也更新它的状态
@@ -538,6 +571,126 @@ class TrainingManager(QObject):
         # ... 其他信号连接 ...
         
         self._signals_connected = True
+
+    def calculate_validation_loss(self, trainer, model, val_loader):
+        """计算验证集的loss"""
+        try:
+            model.eval()
+            total_loss = 0.0
+            box_loss = 0.0
+            cls_loss = 0.0
+            dfl_loss = 0.0
+            num_batches = 0
+
+            with torch.no_grad():
+                for batch_idx, batch in enumerate(val_loader):
+                    try:
+                        # 1. 准备输入数据
+                        images = batch['img']
+                        if isinstance(images, torch.ByteTensor):
+                            images = images.float() / 255.0
+                        images = images.to(trainer.device)
+                        
+                        # 2. 准备目标数据
+                        batch_idx_tensor = batch['batch_idx'].to(trainer.device)
+                        cls_tensor = batch['cls'].to(trainer.device)
+                        bboxes_tensor = batch['bboxes'].to(trainer.device)
+                        
+                        # 3. 转换数据类型
+                        batch_idx_tensor = batch_idx_tensor.float()
+                        cls_tensor = cls_tensor.float()
+                        bboxes_tensor = bboxes_tensor.float()
+                        
+                        # 4. 调整维度以匹配YOLOv8的期望格式
+                        num_targets = len(batch_idx_tensor)
+                        if num_targets > 0:
+                            # 创建正确形状的目标张量
+                            targets_reshaped = torch.zeros((num_targets, 6), device=trainer.device)
+                            targets_reshaped[:, 0] = batch_idx_tensor  # 图像索引
+                            targets_reshaped[:, 1] = cls_tensor.squeeze(-1)  # 类别
+                            targets_reshaped[:, 2:] = bboxes_tensor  # 边界框坐标
+                            
+                            # 5. 前向传播
+                            preds = model(images)
+                            
+                            # 6. 计算损失
+                            if hasattr(model, 'module'):
+                                loss, loss_items = model.module.loss(preds, targets_reshaped)
+                            else:
+                                loss, loss_items = model.loss(preds, targets_reshaped)
+                            
+                            # 7. 累加损失
+                            total_loss += float(loss.item())
+                            box_loss += float(loss_items[0].item())
+                            cls_loss += float(loss_items[1].item())
+                            dfl_loss += float(loss_items[2].item())
+                            num_batches += 1
+                            
+                            print(f"\nBatch {batch_idx} processed successfully:")
+                            print(f"Images shape: {images.shape}")
+                            print(f"Targets shape: {targets_reshaped.shape}")
+                            print(f"Loss: {float(loss.item()):.4f}")
+                        
+                    except Exception as e:
+                        print(f"Error processing batch {batch_idx}: {str(e)}")
+                        print(f"Shapes:")
+                        print(f"Images: {images.shape}")
+                        print(f"Batch_idx: {batch_idx_tensor.shape}")
+                        print(f"Cls: {cls_tensor.shape}")
+                        print(f"Bboxes: {bboxes_tensor.shape}")
+                        continue
+
+            # 计算平均损失
+            if num_batches > 0:
+                avg_total_loss = total_loss / num_batches
+                avg_box_loss = box_loss / num_batches
+                avg_cls_loss = cls_loss / num_batches
+                avg_dfl_loss = dfl_loss / num_batches
+                
+                print(f"\nValidation Results:")
+                print(f"Average Loss: {avg_total_loss:.4f}")
+                print(f"Box Loss: {avg_box_loss:.4f}")
+                print(f"Cls Loss: {avg_cls_loss:.4f}")
+                print(f"DFL Loss: {avg_dfl_loss:.4f}")
+                
+                return {
+                    'val_loss': avg_total_loss,
+                    'val_box_loss': avg_box_loss,
+                    'val_cls_loss': avg_cls_loss,
+                    'val_dfl_loss': avg_dfl_loss
+                }
+            
+            return None
+
+        except Exception as e:
+            print(f"Error in validation: {str(e)}")
+            import traceback
+            traceback.print_exc()
+            return None
+
+def compute_loss(preds, targets, model):
+    """计算损失"""
+    try:
+        if hasattr(model, 'module'):
+            loss_items = model.module.loss(preds, targets)
+        else:
+            loss_items = model.loss(preds, targets)
+        
+        # 确保获取正确的损失值
+        if isinstance(loss_items, tuple):
+            loss, loss_items = loss_items
+        else:
+            loss = loss_items.sum()
+            
+        # 确保loss是标量
+        if isinstance(loss, torch.Tensor):
+            loss = loss.float()
+        
+        return loss, loss_items
+        
+    except Exception as e:
+        print(f"Error in compute_loss: {str(e)}")
+        raise e
 
 
 

@@ -773,15 +773,15 @@ class TrainWidget(QtWidgets.QWidget):
         # 更新UI以映数据增强设置变化
         pass
 
-    def updateTrainingStatusUI(self, status):
-        # 更新UI以反映训练状态
-        self.epoch_display_label.setText(f"Epoch: {status['epoch']}")
-        self.loss_display_label.setText(f"Loss: {status['loss']:.4f}")
+    # def updateTrainingStatusUI(self, status):
+    #     # 更新UI以反映训练状态
+    #     self.epoch_display_label.setText(f"Epoch: {status['epoch']}")
+    #     self.loss_display_label.setText(f"Loss: {status['loss']:.4f}")
         
-        # 更新图表
-        fig = self.train_manager.plot_training_progress()
-        self.loss_canvas.figure = fig
-        self.loss_canvas.draw()
+    #     # 更新图表
+    #     fig = self.train_manager.plot_training_progress()
+    #     self.loss_canvas.figure = fig
+    #     self.loss_canvas.draw()
 
     def importCustomModel(self):
         if not self.show_import_guide():
@@ -1011,7 +1011,7 @@ class TrainWidget(QtWidgets.QWidget):
                 self.update_plots({
                     'epoch': int(status['epoch'].split('/')[0]),
                     'loss': loss,
-                    'f1_score': 0.0  # 暂时使用0.0，等待实际F1分数计算
+                    'map50': 0.0  # 暂时使用0.0，等待实际mAP50计算
                 })
                 
         except Exception as e:
