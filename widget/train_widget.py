@@ -617,7 +617,19 @@ class TrainWidget(QtWidgets.QWidget):
         QtWidgets.QMessageBox.information(self, "Stop Training", "Training process has been stopped.")
 
     def on_resume_button_clicked(self):
-        QtWidgets.QMessageBox.information(self, "Training Started", "Training process has been resume.")
+        try:
+            # 尝试恢复训练
+            self.training_manager.resume_training()
+            
+            # UI更新会通过信号处理函数完成
+            # self.training_manager.training_resumed 信号会触发 self.onTrainingResumed
+            
+        except Exception as e:
+            QtWidgets.QMessageBox.critical(
+                self,
+                "Resume Failed",
+                f"Failed to resume training: {str(e)}"
+            )
 
     def connectSignals(self):
         # 连接UI控件到TrainManager的方法
@@ -804,7 +816,7 @@ class TrainWidget(QtWidgets.QWidget):
             QMessageBox.critical(self, "错误", f"导入模型时发生错误：{str(e)}")
 
     def show_custom_model_params(self):
-        # 创建一个对话框来输入���定义模型参数
+        # 创建一个对话框来输入定义模型参数
         dialog = QtWidgets.QDialog(self)
         dialog.setWindowTitle("自定义模型参数")
         layout = QtWidgets.QVBoxLayout()
@@ -1154,7 +1166,7 @@ class TrainWidget(QtWidgets.QWidget):
         # 设置训练控制按钮的状态
         self.start_train_button.setEnabled(True)
         self.on_stop_button.setEnabled(False)
-        self.on_resume_button.setEnabled(False)
+        self.on_resume_button.setEnabled(True)
 
     def setup_input_validators(self):
         """设置输入验证器 - 现在主要用于设置样式和其他验证"""

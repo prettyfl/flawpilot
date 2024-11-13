@@ -7,6 +7,7 @@ import time
 from train_manager import TrainManager
 from ultralytics import YOLO
 import math
+from PyQt5 import QtWidgets
 
 class TrainingThread(QThread):
     progress_signal = pyqtSignal(dict)
@@ -40,8 +41,10 @@ class TrainingManager(QObject):
 
     def __init__(self, train_manager=None, parent=None):
         super().__init__(parent)
+        if train_manager is None:
+            raise ValueError("train_manager cannot be None")
+        self.train_manager = train_manager
         self._signals_connected = False
-        self.train_manager = train_manager or TrainManager()
         self._setup_signals()
         self._dataset_info = None
         self.is_training = False
@@ -117,12 +120,17 @@ class TrainingManager(QObject):
             model_type = self.training_params.get('model', '')
             print(f"Selected model type: {model_type}")
             
+            if model_type == 'YOLOv8':
+                # 创建并存储YOLO模型
+                self.train_manager.yolo_model = YOLO('yolov8n.yaml')
+                print("YOLO model created and stored")
+                
             # 创建训练线程
             if model_type == 'YOLOv8':
                 self.training_thread = TrainingThread(self.train_yolo, {})
             else:
                 self.training_thread = TrainingThread(self.train_manager.start_training, {})
-
+            
             # 连接线程信号
             self.training_thread.error_signal.connect(self._handle_training_error)
             self.training_thread.completed_signal.connect(self._handle_training_completed)
@@ -390,29 +398,85 @@ class TrainingManager(QObject):
     def stop_training(self):
         if self.is_training:
             try:
+                # 保存检查点
+                checkpoint_path = self.save_checkpoint()
+                print(f"Checkpoint saved at: {checkpoint_path}")
+                
+                # 停止训练线程
                 if self.training_thread and self.training_thread.isRunning():
                     self.training_thread.terminate()
                     self.training_thread.wait()
+                
                 self.is_training = False
                 self.is_paused = False
                 self._cleanup_training_state()
                 self.train_manager.stop_training()
+                
+                # 通知用户检查点已保存
                 self.training_stopped.emit()
+                QtWidgets.QMessageBox.information(
+                    None,
+                    "Training Stopped",
+                    f"Training has been stopped and checkpoint saved at:\n{checkpoint_path}"
+                )
             except Exception as e:
                 self.training_error.emit(f"停止训练失败: {str(e)}")
 
     def resume_training(self):
-        if self.is_paused:
-            try:
-                self.is_paused = False
-                # 根据训练模式选择恢复方法
-                if self.train_manager.training_settings.get('device', '').startswith('云端'):
-                    self.train_manager.resume_cloud_training()
-                else:
-                    self.train_manager.resume_local_training()
-                self.training_resumed.emit()
-            except Exception as e:
-                self.training_error.emit(f"恢复训练失败: {str(e)}")
+        try:
+            # 检查是否有检查点
+            checkpoint_base = os.path.join(self.dataset_info['processed_path'], 'checkpoints')
+            if not os.path.exists(checkpoint_base):
+                raise FileNotFoundError("No checkpoints directory found")
+            
+            # 获取最新的检查点
+            checkpoints = [d for d in os.listdir(checkpoint_base) if d.startswith('checkpoint_')]
+            if not checkpoints:
+                raise FileNotFoundError("No checkpoints found")
+            
+            latest_checkpoint = max(checkpoints, key=lambda x: os.path.getctime(os.path.join(checkpoint_base, x)))
+            checkpoint_dir = os.path.join(checkpoint_base, latest_checkpoint)
+            checkpoint_path = os.path.join(checkpoint_dir, 'checkpoint.pt')
+            
+            if not os.path.exists(checkpoint_path):
+                raise FileNotFoundError(f"Checkpoint file not found at {checkpoint_path}")
+            
+            # 加载检查点
+            checkpoint = torch.load(checkpoint_path)
+            
+            # 恢复模型状态
+            self.train_manager.model.load_state_dict(checkpoint['model_state'])
+            if checkpoint.get('optimizer_state') and hasattr(self.train_manager, 'optimizer'):
+                self.train_manager.optimizer.load_state_dict(checkpoint['optimizer_state'])
+            
+            # 恢复训练状态
+            self.train_manager.current_epoch = checkpoint.get('epoch', 0)
+            self.train_manager.training_status = checkpoint.get('training_status', {})
+            
+            # 重新开始训练
+            self.is_training = True
+            if self.train_manager.training_settings.get('device', '').startswith('云端'):
+                self.train_manager.resume_cloud_training()
+            else:
+                self.train_manager.resume_local_training()
+            
+            self.training_resumed.emit()
+            QtWidgets.QMessageBox.information(
+                None,
+                "Training Resumed",
+                f"Training resumed from checkpoint at epoch {checkpoint.get('epoch', 0)}"
+            )
+            
+        except FileNotFoundError as e:
+            error_msg = f"No checkpoint found: {str(e)}"
+            print(error_msg)
+            self.training_error.emit(error_msg)
+            QtWidgets.QMessageBox.warning(None, "Resume Failed", error_msg)
+        except Exception as e:
+            error_msg = f"Error resuming training: {str(e)}"
+            print(error_msg)
+            self.training_error.emit(error_msg)
+            QtWidgets.QMessageBox.critical(None, "Resume Failed", error_msg)
 
     def set_device(self, device):
         try:
@@ -745,6 +809,66 @@ class TrainingManager(QObject):
             'val_loss_values': [],
             'map50_values': []
         }
+
+    def save_checkpoint(self, is_cloud=False):
+        try:
+            # 创建检查点目录结构
+            timestamp = time.strftime("%Y%m%d_%H%M%S")
+            checkpoint_base = os.path.join(self.dataset_info['processed_path'], 'checkpoints')
+            checkpoint_dir = os.path.join(checkpoint_base, f'checkpoint_{timestamp}')
+            
+            # 获取当前正在训练的模型
+            model = None
+            if hasattr(self.train_manager, 'model'):
+                model = self.train_manager.model
+            elif hasattr(self.train_manager, 'yolo_model'):
+                model = self.train_manager.yolo_model
+            elif hasattr(self, 'model'):
+                model = self.model
+            
+            if model is None:
+                print("Debug info:")
+                print(f"train_manager attributes: {dir(self.train_manager)}")
+                print(f"training_manager attributes: {dir(self)}")
+                raise AttributeError("No model found in either train_manager or self")
+            
+            checkpoint = {
+                'epoch': getattr(self.train_manager, 'current_epoch', 0),
+                'model_state': model.state_dict(),
+                'optimizer_state': self.train_manager.optimizer.state_dict() if hasattr(self.train_manager, 'optimizer') else None,
+                'training_status': getattr(self.train_manager, 'training_status', {}),
+                'training_metrics': getattr(self, 'training_metrics', {}),
+                'timestamp': timestamp,
+                'training_params': self.training_params,
+                'dataset_info': self.dataset_info
+            }
+            
+            # 本地检查点保存
+            os.makedirs(checkpoint_dir, exist_ok=True)
+            checkpoint_path = os.path.join(checkpoint_dir, 'checkpoint.pt')
+            torch.save(checkpoint, checkpoint_path)
+            
+            # 保存配置信息
+            config_path = os.path.join(checkpoint_dir, 'config.yaml')
+            with open(config_path, 'w', encoding='utf-8') as f:
+                yaml.safe_dump({
+                    'training_params': self.training_params,
+                    'dataset_info': self.dataset_info,
+                    'timestamp': timestamp,
+                    'epoch': getattr(self.train_manager, 'current_epoch', 0),
+                }, f, allow_unicode=True)
+            
+            print(f"Checkpoint saved to {checkpoint_path}")
+            return checkpoint_dir
+            
+        except Exception as e:
+            print(f"Error saving checkpoint: {str(e)}")
+            print("\nDebug information:")
+            print(f"train_manager type: {type(self.train_manager)}")
+            print(f"train_manager attributes: {dir(self.train_manager)}")
+            import traceback
+            traceback.print_exc()
+            raise
 
 def compute_loss(preds, targets, model):
     """计算损失"""
