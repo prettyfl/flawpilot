@@ -94,7 +94,8 @@ class TrainingManager(QObject):
         self._dataset_info = dataset_info
 
     def start_training(self):
-        if hasattr(self, '_training_started') and self._training_started:
+        # 完整的训练状态检查
+        if self.is_training or (hasattr(self, '_training_started') and self._training_started):
             print("Training already in progress")
             return False
         
@@ -103,6 +104,10 @@ class TrainingManager(QObject):
             self._training_started = True
             self.is_training = True
             self.is_paused = False
+            
+            if self.training_thread and self.training_thread.isRunning():
+                print("Previous training thread still running")
+                return False
             
             # 确保有数据集信息
             if not self.dataset_info:
@@ -148,6 +153,19 @@ class TrainingManager(QObject):
 
     def train_yolo(self):
         try:
+            # 确保清理之前的训练线程
+            if hasattr(self, 'model') and self.model is not None:
+                del self.model
+            
+            # 重置训练状态
+            self.current_epoch = 0
+            self.training_metrics = {
+                'epochs': [],
+                'train_loss_values': [],
+                'val_loss_values': [],
+                'map50_values': []
+            }
+
             # 初始化时间相关变量
             self.start_time = time.time()
             self.epoch_times = []
@@ -377,6 +395,7 @@ class TrainingManager(QObject):
                     self.training_thread.wait()
                 self.is_training = False
                 self.is_paused = False
+                self._cleanup_training_state()
                 self.train_manager.stop_training()
                 self.training_stopped.emit()
             except Exception as e:
@@ -703,6 +722,29 @@ class TrainingManager(QObject):
             import traceback
             traceback.print_exc()
             return None
+
+    def _cleanup_training_state(self):
+        """清理训练状态"""
+        self.is_training = False
+        self.is_paused = False
+        self._training_started = False
+        
+        if self.training_thread:
+            if self.training_thread.isRunning():
+                self.training_thread.terminate()
+                self.training_thread.wait()
+            self.training_thread = None
+        
+        if hasattr(self, 'model'):
+            del self.model
+        
+        # 重置训练指标
+        self.training_metrics = {
+            'epochs': [],
+            'train_loss_values': [],
+            'val_loss_values': [],
+            'map50_values': []
+        }
 
 def compute_loss(preds, targets, model):
     """计算损失"""

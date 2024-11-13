@@ -282,33 +282,31 @@ class TrainManager(QObject):
         self.training_stopped.emit()
         
     def resume_training(self):
+        if not self.is_paused:
+            print("Training is not paused")
+            return False
+        
+        if self.training_thread and self.training_thread.isRunning():
+            print("Training thread still active")
+            return False
+        
         try:
-            # 查找最新的检查点
-            checkpoint_dir = os.path.join(os.getcwd(), 'checkpoints')
-            if os.path.exists(checkpoint_dir):
-                checkpoint_files = [f for f in os.listdir(checkpoint_dir) if f.startswith('checkpoint_pause_')]
-                if checkpoint_files:
-                    # 获取最新的检查点文件
-                    latest_checkpoint = max(checkpoint_files, key=lambda x: os.path.getctime(os.path.join(checkpoint_dir, x)))
-                    checkpoint_path = os.path.join(checkpoint_dir, latest_checkpoint)
-                    
-                    # 加载检查点
-                    checkpoint = torch.load(checkpoint_path)
-                    
-                    # 恢复模型和优化器状态
-                    self.model.load_state_dict(checkpoint['model_state'])
-                    if checkpoint['optimizer_state'] and self.optimizer:
-                        self.optimizer.load_state_dict(checkpoint['optimizer_state'])
-                    
-                    # 恢复训练状态
-                    self.current_epoch = checkpoint['epoch']
-                    self.training_status = checkpoint['training_status']
-                    
-                    print(f"Resumed from checkpoint: {checkpoint_path}")
-            
             self.is_paused = False
+            
+            # 检查检查点是否存在
+            checkpoint = self._check_remote_checkpoint() if self.is_cloud_training else self._check_local_checkpoint()
+            if not checkpoint:
+                print("No checkpoint found")
+                return False
+            
+            # 恢复训练
+            if self.train_manager.training_settings.get('device', '').startswith('云端'):
+                self.train_manager.resume_cloud_training()
+            else:
+                self.train_manager.resume_local_training()
+            
             self.training_resumed.emit()
-            self.start_training()  # 继续训练
+            return True
             
         except Exception as e:
             print(f"Error loading checkpoint: {str(e)}")
