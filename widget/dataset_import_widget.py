@@ -1,4 +1,5 @@
 #############################
+from PyQt5 import QtCore, QtWidgets
 from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, 
                            QPushButton, QComboBox, QFileDialog, QProgressBar, 
                            QTableWidget, QTableWidgetItem, QMessageBox, 
@@ -175,7 +176,8 @@ class DatasetImportDialog(QDialog):
         main_layout = QHBoxLayout()
         
         # 左侧布局（原有的控件）
-        left_layout = QVBoxLayout()
+        self.left_container = QtWidgets.QWidget()
+        left_layout = QtWidgets.QVBoxLayout(self.left_container)
         
         # 数据集选择区域
         selection_group = QGroupBox("数据集选择")
@@ -307,7 +309,8 @@ class DatasetImportDialog(QDialog):
         left_layout.addStretch()
         
         # 右侧预览区域
-        right_layout = QVBoxLayout()
+        self.right_container = QtWidgets.QWidget()
+        right_layout = QtWidgets.QVBoxLayout(self.right_container)
         
         # 图片列表
         self.image_list = QListWidget()
@@ -315,13 +318,19 @@ class DatasetImportDialog(QDialog):
         right_layout.addWidget(QLabel("数据集预览"))
         right_layout.addWidget(self.image_list)
         
+        right_layout.addStretch()
+        
         # 预览区域
         self.preview_widget = DatasetPreviewWidget()
         right_layout.addWidget(self.preview_widget)
         
-        # 将左右布局添加到主布局
-        main_layout.addLayout(left_layout, 1)  # 1是拉伸因子
-        main_layout.addLayout(right_layout, 1)
+        self.splitter = QtWidgets.QSplitter(Qt.Horizontal)
+        self.splitter.addWidget(self.left_container)
+        self.splitter.addWidget(self.right_container)
+        self.splitter.setSizes([250, 1000])
+
+        main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.addWidget(self.splitter)
         
         self.setLayout(main_layout)
 
