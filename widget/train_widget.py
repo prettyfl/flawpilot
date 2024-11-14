@@ -614,22 +614,22 @@ class TrainWidget(QtWidgets.QWidget):
             raise
 
     def on_stop_button_clicked(self):
-        QtWidgets.QMessageBox.information(self, "Stop Training", "Training process has been stopped.")
-
-    def on_resume_button_clicked(self):
+        """停止按钮点击处理"""
         try:
-            # 尝试恢复训练
-            self.training_manager.resume_training()
-            
-            # UI更新会通过信号处理函数完成
-            # self.training_manager.training_resumed 信号会触发 self.onTrainingResumed
-            
+            # 只调用训练管理器的停止方法
+            self.training_manager.stop_training()
+            # 不在这里显示消息框，让 onTrainingStopped 信号处理函数来处理
         except Exception as e:
-            QtWidgets.QMessageBox.critical(
-                self,
-                "Resume Failed",
-                f"Failed to resume training: {str(e)}"
-            )
+            print(f"Failed to stop training: {str(e)}")
+    
+    def on_resume_button_clicked(self):
+        """恢复按钮点击处理"""
+        try:
+            # 只调用训练管理器的恢复方法
+            self.training_manager.resume_training()
+            # 不在这里显示消息框，让 onTrainingResumed 信号处理函数来处理
+        except Exception as e:
+            print(f"Failed to resume training: {str(e)}")
 
     def connectSignals(self):
         # 1. 模型和配置相关信号
@@ -662,7 +662,7 @@ class TrainWidget(QtWidgets.QWidget):
         # 6. 训练控制按钮信号
         self.start_train_button.clicked.connect(self.training_manager.start_training)
         self.on_stop_button.clicked.connect(self.training_manager.stop_training)
-        self.on_resume_button.clicked.connect(self.training_manager.resume_training)
+        # self.on_resume_button.clicked.connect(self.training_manager.resume_training)
 
         # 7. TrainManager 状态更新信号
         self.train_manager.model_changed.connect(self.updateModelUI)
@@ -912,9 +912,8 @@ class TrainWidget(QtWidgets.QWidget):
 
     def onTrainingStopped(self):
         """训练停止时的处理"""
-        print("Training stopped handler called")
         self.unlock_training_ui()
-        QtWidgets.QMessageBox.information(self, "Training Stopped", "Training process has been stopped.")
+        # QtWidgets.QMessageBox.information(self, "Training Stopped", "Training process has been stopped.")
 
     def onTrainingCompleted(self):
         """训练完成时的处理"""
@@ -923,7 +922,6 @@ class TrainWidget(QtWidgets.QWidget):
 
     def onTrainingResumed(self):
         """训练恢复时的处理"""
-        print("Training resumed handler called")  # 添加调试信息
         self.lock_training_ui()
         self.on_resume_button.setEnabled(False)
         QtWidgets.QMessageBox.information(self, "Training Resumed", "Training process has been resumed.")

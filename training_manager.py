@@ -378,19 +378,6 @@ class TrainingManager(QObject):
             self.training_error.emit(error_msg)
             raise
 
-    def pause_training(self):
-        if self.is_training and not self.is_paused:
-            try:
-                self.is_paused = True
-                # 根据训练模式择暂停方法
-                if self.train_manager.training_settings.get('device', '').startswith('云端'):
-                    self.train_manager.pause_cloud_training()
-                else:
-                    self.train_manager.pause_local_training()
-                self.training_paused.emit()
-            except Exception as e:
-                self.training_error.emit(f"暂停训练失败: {str(e)}")
-
     def stop_training(self):
         if self.is_training:
             try:
