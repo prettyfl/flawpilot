@@ -521,7 +521,7 @@ class TrainWidget(QtWidgets.QWidget):
         
         # 返回包含所有必要信息的字典
         return {
-            'layout': layout,        # 实��的布局对象
+            'layout': layout,        # 实的布局对象
             'title': title_label,    # 标题标签
             'value': value_label     # 值标签
         }
@@ -632,66 +632,54 @@ class TrainWidget(QtWidgets.QWidget):
             )
 
     def connectSignals(self):
-        # 连接UI控件到TrainManager的方法
+        # 1. 模型和配置相关信号
         self.cmbModelSelection.currentIndexChanged.connect(self.updateModelConfig)
+        self.cmbModelSelection.currentTextChanged.connect(self.onModelSelectionChanged)
         self.cmbBackboneSelection.currentIndexChanged.connect(self.updateModelConfig)
+        self.import_model_button.clicked.connect(self.importCustomModel)
+
+        # 2. 图像设置相关信号
         self.checkbox_aspect_ratio.stateChanged.connect(self.updateImageSettings)
         self.input_channel.textChanged.connect(self.updateImageSettings)
         self.input_width.textChanged.connect(self.updateImageSettings)
         self.input_height.textChanged.connect(self.updateImageSettings)
+
+        # 3. 优化设置相关信号
         self.batch_size_input.textChanged.connect(self.updateOptimizationSettings)
         self.epochs_input.textChanged.connect(self.updateOptimizationSettings)
         self.learning_rate_input.textChanged.connect(self.updateOptimizationSettings)
         self.cmbOptimizerSelection.currentIndexChanged.connect(self.updateOptimizationSettings)
+
+        # 4. 数据增强相关信号
         self.data_augmentation_checkbox.stateChanged.connect(self.onDataAugmentationChanged)
-        self.cmbDeviceSelection.currentIndexChanged.connect(self.updateTrainingSettings)
+        for option, (_, checkbox) in self.aug_options.items():
+            checkbox.stateChanged.connect(lambda state, opt=option: self.onAugOptionChanged(opt, state))
+
+        # 5. 设备选择相关信号
+        self.cmbDeviceSelection.currentTextChanged.connect(self.on_device_selection_changed)
+        self.cmbDeviceSelection.currentTextChanged.connect(self.training_manager.set_device)
+
+        # 6. 训练控制按钮信号
         self.start_train_button.clicked.connect(self.training_manager.start_training)
         self.on_stop_button.clicked.connect(self.training_manager.stop_training)
         self.on_resume_button.clicked.connect(self.training_manager.resume_training)
 
-        # 连接TrainManager的信号到UI更新方法
+        # 7. TrainManager 状态更新信号
         self.train_manager.model_changed.connect(self.updateModelUI)
         self.train_manager.image_settings_changed.connect(self.updateImageSettingsUI)
         self.train_manager.optimization_settings_changed.connect(self.updateOptimizationSettingsUI)
         self.train_manager.augmentation_settings_changed.connect(self.updateAugmentationSettingsUI)
         self.train_manager.training_status_updated.connect(self.update_training_status)
 
-        # 添加这一行来连接导入自定义模型钮的点击事件
-        self.import_model_button.clicked.connect(self.importCustomModel)
-        self.cmbModelSelection.currentTextChanged.connect(self.onModelSelectionChanged)
-
-        # 连接数据增强的信号
-        self.data_augmentation_checkbox.stateChanged.connect(self.onDataAugmentationChanged)
-        for option, (_, checkbox) in self.aug_options.items():
-            checkbox.stateChanged.connect(lambda state, opt=option: self.onAugOptionChanged(opt, state))
-
-        # 连接DataAugManager的信号
-        self.data_aug_manager.augmentation_settings_changed.connect(self.updateAugmentationUI)
-
-        # Connect training buttons to TrainingManager
-        self.start_train_button.clicked.connect(self.training_manager.start_training)
-        self.on_stop_button.clicked.connect(self.training_manager.stop_training)
-        self.on_resume_button.clicked.connect(self.training_manager.resume_training)
-
-        # Connect TrainingManager signals to UI update methods
+        # 8. TrainingManager 训练状态信号
         self.training_manager.training_started.connect(self.onTrainingStarted)
         self.training_manager.training_stopped.connect(self.onTrainingStopped)
         self.training_manager.training_resumed.connect(self.onTrainingResumed)
         self.training_manager.training_completed.connect(self.onTrainingCompleted)
         self.training_manager.training_progress_updated.connect(self.updateTrainingProgress)
-
-        # Connect device selection to TrainingManager
-        self.cmbDeviceSelection.currentTextChanged.connect(self.training_manager.set_device)
-        
-        # Connect the new signal
         self.training_manager.device_not_available.connect(self.showDeviceNotAvailableMessage)
 
-        self.cmbDeviceSelection.currentTextChanged.connect(self.on_device_selection_changed)
-
-        # 连接训练状态更新信号
-        self.training_manager.training_progress_updated.connect(self.update_training_status)
-
-        # 添加数据集导入信号的连接
+        # 9. 数据集导入信号
         if hasattr(self, 'dataset_import_dialog') and self.dataset_import_dialog:
             self.dataset_import_dialog.dataset_imported.connect(self.on_dataset_imported)
 
@@ -924,6 +912,7 @@ class TrainWidget(QtWidgets.QWidget):
 
     def onTrainingStopped(self):
         """训练停止时的处理"""
+        print("Training stopped handler called")
         self.unlock_training_ui()
         QtWidgets.QMessageBox.information(self, "Training Stopped", "Training process has been stopped.")
 
@@ -934,6 +923,7 @@ class TrainWidget(QtWidgets.QWidget):
 
     def onTrainingResumed(self):
         """训练恢复时的处理"""
+        print("Training resumed handler called")  # 添加调试信息
         self.lock_training_ui()
         self.on_resume_button.setEnabled(False)
         QtWidgets.QMessageBox.information(self, "Training Resumed", "Training process has been resumed.")

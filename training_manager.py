@@ -45,18 +45,14 @@ class TrainingManager(QObject):
             raise ValueError("train_manager cannot be None")
         self.train_manager = train_manager
         self._signals_connected = False
-        self._setup_signals()
         self._dataset_info = None
         self.is_training = False
         self.is_paused = False
         self.training_params = {}
         self.training_thread = None
 
-        # 连接train_manager的信号
-        if hasattr(self.train_manager, 'time_updated'):
-            self.train_manager.time_updated.connect(self._handle_time_update)
-        if hasattr(self.train_manager, 'training_status_updated'):
-            self.train_manager.training_status_updated.connect(self._handle_status_update)
+        # 只在一个地方设置信号连接
+        self._setup_signals()
 
         # 测试信号是否正确定义
         print("\nTesting signal emission:")
@@ -644,14 +640,17 @@ class TrainingManager(QObject):
             traceback.print_exc()
 
     def _setup_signals(self):
-        """设置信号连接"""
+        """设置所有信号连接"""
         if self._signals_connected:
             return
-            
-        # 连接信号
-        self.training_started.connect(self._handle_training_started)
-        self.training_completed.connect(self._handle_training_completed)
-        # ... 其他信号连接 ...
+        
+        # 连接 train_manager 的信号
+        if hasattr(self.train_manager, 'time_updated'):
+            self.train_manager.time_updated.connect(self._handle_time_update)
+        if hasattr(self.train_manager, 'training_status_updated'):
+            self.train_manager.training_status_updated.connect(self._handle_status_update)
+        
+        # 可以添加其他信号连接
         
         self._signals_connected = True
 
