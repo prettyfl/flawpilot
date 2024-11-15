@@ -6,6 +6,7 @@
 - 创建虚拟环境
 - 激活虚拟环境
 - 安装依赖包 pip install -r requirements.txt
+- pytoch 安装失败解决办法：pip install torch==2.3.1 torchvision==0.18.1 torchaudio==2.3.1 --index-url https://download.pytorch.org/whl/cu118
 
 ## 数据集标准
 
