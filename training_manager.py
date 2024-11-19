@@ -406,59 +406,198 @@ class TrainingManager(QObject):
                 self.training_error.emit(f"停止训练失败: {str(e)}")
 
     def resume_training(self):
+        """通用的训练恢复机制"""
         try:
-            # 检查是否有检查点
+            # 1. 检查训练状态
+            if self.is_training:
+                raise RuntimeError("Training is already in progress")
+
+            # 2. 查找最新检查点
+            checkpoint_info = self._find_latest_checkpoint()
+            if not checkpoint_info:
+                raise FileNotFoundError("No valid checkpoint found")
+            
+            checkpoint_dir, checkpoint_path = checkpoint_info
+
+            # 3. 加载和验证检查点
+            checkpoint = self._load_checkpoint(checkpoint_path)
+            self._validate_checkpoint(checkpoint)
+
+            # 4. 恢复训练状态
+            self._restore_training_state(checkpoint)
+
+            # 5. 根据模型类型恢复特定设置
+            model_type = self.training_params.get('model', '').lower()
+            if model_type == 'yolov8':
+                self._resume_yolo_training(checkpoint)
+            else:
+                self._resume_custom_training(checkpoint)
+
+            # 6. 发送恢复成功信号
+            self._notify_resume_success(checkpoint)
+            
+            return True
+
+        except Exception as e:
+            self._handle_resume_error(e)
+            return False
+
+    def _find_latest_checkpoint(self):
+        """查找最新的检查点"""
+        try:
             checkpoint_base = os.path.join(self.dataset_info['processed_path'], 'checkpoints')
             if not os.path.exists(checkpoint_base):
-                raise FileNotFoundError("No checkpoints directory found")
+                return None
             
-            # 获取最新的检查点
             checkpoints = [d for d in os.listdir(checkpoint_base) if d.startswith('checkpoint_')]
             if not checkpoints:
-                raise FileNotFoundError("No checkpoints found")
+                return None
             
             latest_checkpoint = max(checkpoints, key=lambda x: os.path.getctime(os.path.join(checkpoint_base, x)))
             checkpoint_dir = os.path.join(checkpoint_base, latest_checkpoint)
             checkpoint_path = os.path.join(checkpoint_dir, 'checkpoint.pt')
             
-            if not os.path.exists(checkpoint_path):
-                raise FileNotFoundError(f"Checkpoint file not found at {checkpoint_path}")
+            return (checkpoint_dir, checkpoint_path) if os.path.exists(checkpoint_path) else None
+
+        except Exception as e:
+            print(f"Error finding latest checkpoint: {str(e)}")
+            return None
+
+    def _load_checkpoint(self, checkpoint_path):
+        """加载检查点文件"""
+        try:
+            return torch.load(checkpoint_path)
+        except Exception as e:
+            raise RuntimeError(f"Failed to load checkpoint: {str(e)}")
+
+    def _validate_checkpoint(self, checkpoint):
+        """验证检查点数据的完整性"""
+        required_keys = ['epoch', 'model_state', 'training_params', 'dataset_info']
+        missing_keys = [key for key in required_keys if key not in checkpoint]
+        if missing_keys:
+            raise ValueError(f"Checkpoint missing required keys: {missing_keys}")
+        
+        # 检查模型状态字典的结构
+        if 'model_state' in checkpoint:
+            state_dict = checkpoint['model_state']
+            if not isinstance(state_dict, dict):
+                raise ValueError("Model state dict is not a dictionary")
             
-            # 加载检查点
-            checkpoint = torch.load(checkpoint_path)
+            # 打印状态字典的键名结构，用于调试
+            print("Model state dict structure:")
+            for key in list(state_dict.keys())[:5]:  # 只打印前5个键以避免输出过多
+                print(f"  {key}")
+
+    def _restore_training_state(self, checkpoint):
+        """恢复通用训练状态"""
+        try:
+            # 恢复训练参数
+            self.training_params = checkpoint['training_params']
+            self.dataset_info = checkpoint['dataset_info']
+            self.training_metrics = checkpoint.get('training_metrics', {})
             
-            # 恢复模型状态
-            self.train_manager.model.load_state_dict(checkpoint['model_state'])
-            if checkpoint.get('optimizer_state') and hasattr(self.train_manager, 'optimizer'):
-                self.train_manager.optimizer.load_state_dict(checkpoint['optimizer_state'])
+            # 更新训练管理器状态
+            if hasattr(self.train_manager, 'current_epoch'):
+                self.train_manager.current_epoch = checkpoint['epoch']
+            if hasattr(self.train_manager, 'training_status'):
+                self.train_manager.training_status = checkpoint.get('training_status', {})
+
+        except Exception as e:
+            raise RuntimeError(f"Failed to restore training state: {str(e)}")
+
+    def _resume_yolo_training(self, checkpoint):
+        """恢复YOLO模型训练"""
+        try:
+            # 创建新的YOLO模型实例
+            model = YOLO('yolov8n.yaml')
             
-            # 恢复训练状态
-            self.train_manager.current_epoch = checkpoint.get('epoch', 0)
-            self.train_manager.training_status = checkpoint.get('training_status', {})
+            # 修正状态字典的键名
+            fixed_state_dict = {}
+            state_dict = checkpoint['model_state']
+            
+            for k, v in state_dict.items():
+                # 处理键名中多余的 'model.' 前缀
+                if k.startswith('model.model.'):
+                    new_key = k.replace('model.model.', 'model.')
+                elif not k.startswith('model.'):
+                    new_key = f'model.{k}'
+                else:
+                    new_key = k
+                fixed_state_dict[new_key] = v
+            
+            # 加载修正后的模型状态
+            try:
+                model.model.load_state_dict(fixed_state_dict, strict=True)
+                print("Model state restored successfully")
+            except Exception as e:
+                print(f"Error loading state dict: {str(e)}")
+                # 尝试非严格加载
+                model.model.load_state_dict(fixed_state_dict, strict=False)
+                print("Model state restored with non-strict loading")
+            
+            # 如果有优化器状态，也恢复它
+            if 'optimizer_state' in checkpoint and checkpoint['optimizer_state']:
+                try:
+                    if not hasattr(model, 'optimizer'):
+                        # 如果模型没有优化器，创建一个新的
+                        model.optimizer = self._create_optimizer(model)
+                    model.optimizer.load_state_dict(checkpoint['optimizer_state'])
+                    print("Optimizer state restored successfully")
+                except Exception as e:
+                    print(f"Warning: Could not restore optimizer state: {e}")
+            
+            # 存储模型引用
+            self.train_manager.yolo_model = model
             
             # 重新开始训练
             self.is_training = True
-            if self.train_manager.training_settings.get('device', '').startswith('云端'):
-                self.train_manager.resume_cloud_training()
-            else:
-                self.train_manager.resume_local_training()
-            
-            self.training_resumed.emit()
-            QtWidgets.QMessageBox.information(
-                None,
-                "Training Resumed",
-                f"Training resumed from checkpoint at epoch {checkpoint.get('epoch', 0)}"
-            )
-            
-        except FileNotFoundError as e:
-            error_msg = f"No checkpoint found: {str(e)}"
-            print(error_msg)
-            self.training_error.emit(error_msg)
-            QtWidgets.QMessageBox.warning(None, "Resume Failed", error_msg)
+            self.training_thread = TrainingThread(self.train_yolo, {})
+            self.training_thread.start()
+
         except Exception as e:
-            error_msg = f"Error resuming training: {str(e)}"
-            print(error_msg)
-            self.training_error.emit(error_msg)
+            raise RuntimeError(f"Failed to resume YOLO training: {str(e)}")
+
+    def _create_optimizer(self, model, lr=0.01):
+        """创建优化器"""
+        return torch.optim.Adam(model.parameters(), lr=lr)
+
+    def _resume_custom_training(self, checkpoint):
+        """恢复自定义模型训练"""
+        try:
+            # 恢复模型状态
+            if hasattr(self.train_manager, 'model'):
+                self.train_manager.model.load_state_dict(checkpoint['model_state'])
+                
+            # 恢复优化器状态
+            if 'optimizer_state' in checkpoint and hasattr(self.train_manager, 'optimizer'):
+                self.train_manager.optimizer.load_state_dict(checkpoint['optimizer_state'])
+            
+            # 重新开始训练
+            self.is_training = True
+            self.training_thread = TrainingThread(self.train_manager.start_training, {})
+            self.training_thread.start()
+
+        except Exception as e:
+            raise RuntimeError(f"Failed to resume custom training: {str(e)}")
+
+    def _notify_resume_success(self, checkpoint):
+        """发送恢复成功的通知"""
+        self.training_resumed.emit()
+        QtWidgets.QMessageBox.information(
+            None,
+            "Training Resumed",
+            f"Training resumed from checkpoint at epoch {checkpoint.get('epoch', 0)}"
+        )
+
+    def _handle_resume_error(self, error):
+        """统一处理恢复训练时的错误"""
+        error_msg = str(error)
+        print(f"Error resuming training: {error_msg}")
+        self.training_error.emit(error_msg)
+        
+        if isinstance(error, FileNotFoundError):
+            QtWidgets.QMessageBox.warning(None, "Resume Failed", error_msg)
+        else:
             QtWidgets.QMessageBox.critical(None, "Resume Failed", error_msg)
 
     def set_device(self, device):

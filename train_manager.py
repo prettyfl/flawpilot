@@ -248,32 +248,32 @@ class TrainManager(QObject):
             self.is_training = False
             self.training_error.emit(str(e))
 
-    def pause_training(self):
-        try:
-            # 保存检查点
-            checkpoint = {
-                'epoch': self.current_epoch,
-                'model_state': self.model.state_dict(),
-                'optimizer_state': self.optimizer.state_dict() if self.optimizer else None,
-                'training_status': self.training_status,
-                'is_paused': True
-            }
+    # def pause_training(self):
+    #     try:
+    #         # 保存检查点
+    #         checkpoint = {
+    #             'epoch': self.current_epoch,
+    #             'model_state': self.model.state_dict(),
+    #             'optimizer_state': self.optimizer.state_dict() if self.optimizer else None,
+    #             'training_status': self.training_status,
+    #             'is_paused': True
+    #         }
             
-            # 创建检查点目录（如果不存在）
-            checkpoint_dir = os.path.join(os.getcwd(), 'checkpoints')
-            os.makedirs(checkpoint_dir, exist_ok=True)
+    #         # 创建检查点目录（如果不存在）
+    #         checkpoint_dir = os.path.join(os.getcwd(), 'checkpoints')
+    #         os.makedirs(checkpoint_dir, exist_ok=True)
             
-            # 保存检查点文件
-            checkpoint_path = os.path.join(checkpoint_dir, f'checkpoint_pause_{time.strftime("%Y%m%d_%H%M%S")}.pt')
-            torch.save(checkpoint, checkpoint_path)
-            print(f"Checkpoint saved to {checkpoint_path}")
+    #         # 保存检查点文件
+    #         checkpoint_path = os.path.join(checkpoint_dir, f'checkpoint_pause_{time.strftime("%Y%m%d_%H%M%S")}.pt')
+    #         torch.save(checkpoint, checkpoint_path)
+    #         print(f"Checkpoint saved to {checkpoint_path}")
             
-            self.is_paused = True
-            self.training_paused.emit()
+    #         self.is_paused = True
+    #         self.training_paused.emit()
             
-        except Exception as e:
-            print(f"Error saving checkpoint: {str(e)}")
-            self.training_error.emit(f"保存检查点失败: {str(e)}")
+    #     except Exception as e:
+    #         print(f"Error saving checkpoint: {str(e)}")
+    #         self.training_error.emit(f"保存检查点失败: {str(e)}")
 
     def stop_training(self):
         self.is_training = False
