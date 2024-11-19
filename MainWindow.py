@@ -10,7 +10,8 @@ from widget.project_widget import ProjectWidget
 from widget.TukuWidget import TukuWidget
 from labelme.config import get_default_config
 from labelme.lable_widget import LableWidget
-from widget.dataset_import_widget import DatasetPreviewWidget, DatasetImportDialog
+from widget.dataset_import_widget import DatasetImportDialog
+from widget.label_visualizer import LabelVisualizerWidget
 from widget.train_widget import TrainWidget
 from widget.valid_widget import ValidWidget
 from widget.export_widget import ExportWidget
@@ -62,7 +63,7 @@ class MainWindow(QMainWindow):
         self.train_view = TrainWidget()
         self.central_widget.addWidget(self.train_view)
 
-        self.dataset_view = DatasetPreviewWidget()
+        self.dataset_view = LabelVisualizerWidget()
         self.central_widget.addWidget(self.dataset_view)
         self.dataset_import_dialog = DatasetImportDialog()
         self.central_widget.addWidget(self.dataset_import_dialog)

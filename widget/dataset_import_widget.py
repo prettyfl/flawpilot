@@ -15,149 +15,7 @@ import numpy as np
 import glob
 import shutil
 import random
-
-class DatasetPreviewWidget(QLabel):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setMinimumSize(400, 400)
-        self.setAlignment(Qt.AlignCenter)
-        self.setText("选择图片以预览")
-        self.boxes = []  # 存储标注框信息 [x, y, w, h]
-        self.current_image = None
-        self.original_size = None
-
-    def set_image(self, image_path, label_path=None):
-        try:
-            print(f"\n正在加载图片: {image_path}")
-            # 读取图片
-            image = cv2.imread(image_path)
-            if image is None:
-                raise Exception(f"无法读取图片: {image_path}")
-                
-            image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-            self.original_size = image.shape[:2]  # (height, width)
-            height, width = self.original_size
-            print(f"图片尺寸: {width}x{height}")
-            
-            # 清除之前的标注框
-            self.boxes = []
-            
-            # 读取标注文件
-            if label_path and os.path.exists(label_path):
-                print(f"正在读取标注文件: {label_path}")
-                with open(label_path, 'r') as f:
-                    for line in f:
-                        try:
-                            values = line.strip().split()
-                            if len(values) >= 5:
-                                # YOLO格式：class_id, x_center, y_center, width, height (相对值 0-1)
-                                class_id = int(values[0])
-                                x_center_rel = float(values[1])  # 相对中心点x
-                                y_center_rel = float(values[2])  # 相对中心点y
-                                w_rel = float(values[3])         # 相对宽度
-                                h_rel = float(values[4])         # 相对高度
-                                
-                                # 转换为像素坐标
-                                x_center = int(x_center_rel * width)
-                                y_center = int(y_center_rel * height)
-                                w = int(w_rel * width)
-                                h = int(h_rel * height)
-                                
-                                # 计算左上角坐标
-                                x = max(0, x_center - w//2)
-                                y = max(0, y_center - h//2)
-                                
-                                self.boxes.append((x, y, w, h))
-                                print(f"添加标注框: class={class_id}, "
-                                      f"相对坐标=({x_center_rel:.3f}, {y_center_rel:.3f}, {w_rel:.3f}, {h_rel:.3f}), "
-                                      f"像素坐标=({x}, {y}, {w}, {h})")
-                        except Exception as e:
-                            print(f"警告：处理标注行时出错: {str(e)}, 行内容: {line}")
-                            continue
-            
-            # 转换图片为QPixmap并显示
-            bytes_per_line = 3 * width
-            q_image = QImage(image.data, width, height, bytes_per_line, QImage.Format_RGB888)
-            pixmap = QPixmap.fromImage(q_image)
-            
-            # 计算缩放尺寸，保持宽高比
-            display_size = self.size()
-            scaled_pixmap = pixmap.scaled(
-                display_size,
-                Qt.KeepAspectRatio,
-                Qt.SmoothTransformation
-            )
-            
-            self.setPixmap(scaled_pixmap)
-            self.current_image = scaled_pixmap
-            print(f"图片加载完成，标注框数量: {len(self.boxes)}")
-            print(f"原始尺寸: {width}x{height}")
-            print(f"显示尺寸: {scaled_pixmap.width()}x{scaled_pixmap.height()}")
-            
-            # 强制重绘
-            self.update()
-            
-        except Exception as e:
-            error_msg = f"预览失败: {str(e)}"
-            print(error_msg)
-            import traceback
-            traceback.print_exc()
-            self.setText(error_msg)
-            self.current_image = None
-            self.boxes = []
-
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        
-        if not (self.current_image and self.boxes and self.original_size):
-            return
-            
-        try:
-            painter = QPainter(self)
-            
-            # 设置画笔
-            pen = QPen(QColor(255, 0, 0))  # 红色
-            pen.setWidth(2)
-            painter.setPen(pen)
-            
-            # 获取原始和缩放后的尺寸
-            orig_h, orig_w = self.original_size
-            scaled_w = self.current_image.width()
-            scaled_h = self.current_image.height()
-            
-            # 计算缩放比例
-            scale = min(scaled_w / orig_w, scaled_h / orig_h)
-            
-            # 计算图片在Label中的偏移量（居中显示）
-            x_offset = (self.width() - scaled_w) // 2
-            y_offset = (self.height() - scaled_h) // 2
-            
-            print(f"\n绘制信息:")
-            print(f"缩放比例: {scale:.3f}")
-            print(f"偏移量: ({x_offset}, {y_offset})")
-            
-            # 绘制所有标注框
-            for i, (x_center, y_center, w, h) in enumerate(self.boxes):
-                # 计算左上角坐标
-                x = x_center - w//2
-                y = y_center - h//2
-                
-                # 计算缩放后的坐标和尺寸
-                box_x = int(x * scale) + x_offset
-                box_y = int(y * scale) + y_offset
-                box_w = int(w * scale)
-                box_h = int(h * scale)
-                
-                print(f"标注框 {i+1}: 中点=({x_center}, {y_center}), "
-                      f"左上角=({x}, {y}), 尺寸=({w}, {h}), "
-                      f"缩放后=({box_x}, {box_y}, {box_w}, {box_h})")
-                
-                painter.drawRect(box_x, box_y, box_w, box_h)
-            
-        except Exception as e:
-            print(f"绘制标注框时出错: {str(e)}")
-            import traceback
-            traceback.print_exc()
+from label_visualizer import LabelVisualizerWidget
 
 class DatasetImportDialog(QDialog):
     # 定义信号
@@ -321,7 +179,7 @@ class DatasetImportDialog(QDialog):
         right_layout.addStretch()
         
         # 预览区域
-        self.preview_widget = DatasetPreviewWidget()
+        self.preview_widget = LabelVisualizerWidget()
         right_layout.addWidget(self.preview_widget)
         
         self.splitter = QtWidgets.QSplitter(Qt.Horizontal)
@@ -685,7 +543,7 @@ class DatasetImportDialog(QDialog):
             # 根据错误信息判断具体原因
             error_msg = str(e).lower()
             if "memory" in error_msg:
-                msg = "内存不足，无法处理数据集\n\n解决方法：请关闭其他程序释放内存，或减小数据集大小"
+                msg = "内存足，无法处数据集\n\n解决方法：请关闭其他程序释放内存，或减小数据集大小"
             elif "disk space" in error_msg:
                 msg = "磁盘空间不足\n\n解决方法：请清理磁盘空间后重试"
             elif "corrupted" in error_msg:
@@ -934,7 +792,7 @@ class DatasetImportDialog(QDialog):
     def get_category_count(self, labels_dir):
         """获取数据集中的类别数量"""
         try:
-            # 读取所有标签文件
+            # 读取所标签文件
             class_ids = set()
             for root, _, files in os.walk(labels_dir):
                 for file in files:
