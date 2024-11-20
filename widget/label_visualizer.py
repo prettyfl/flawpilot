@@ -3,6 +3,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QImage, QPainter, QPen, QColor, QPixmap
 import cv2
 import os
+import random
 
 class LabelVisualizerWidget(QWidget):
     def __init__(self, parent=None):
@@ -46,11 +47,12 @@ class LabelVisualizerWidget(QWidget):
             # 如果有标注文件，读取标注
             if label_path and os.path.exists(label_path):
                 with open(label_path, 'r') as f:
+                    class_ids = set()  # 用于收集所有出现的类别ID
                     for line in f:
                         parts = line.strip().split()
                         if len(parts) >= 5:
-                            # YOLO格式：class_id x_center y_center width height
                             class_id = int(parts[0])
+                            class_ids.add(class_id)
                             x_center = float(parts[1])
                             y_center = float(parts[2])
                             width = float(parts[3])
@@ -64,11 +66,10 @@ class LabelVisualizerWidget(QWidget):
                             h = int(height * img_h)
                             
                             self.boxes.append((class_id, x, y, w, h))
-            
-            # 生成随机颜色（如果需要）
-            if not self.class_colors:
-                num_classes = max([box[0] for box in self.boxes]) + 1 if self.boxes else 0
-                self.class_colors = [self.generate_color(i) for i in range(max(num_classes, 1))]
+                    
+                    # 确保有足够的颜色
+                    if not self.class_colors or len(self.class_colors) <= max(class_ids):
+                        self.generate_colors(max(class_ids) + 1)
             
             self.update_display()
             
@@ -76,6 +77,23 @@ class LabelVisualizerWidget(QWidget):
             print(f"Error setting image: {str(e)}")
             import traceback
             traceback.print_exc()
+    
+    def generate_colors(self, num_classes):
+        """根据类别数量生成随机颜色"""
+        random.seed(42)  # 固定随机种子，确保颜色一致性
+        
+        self.class_colors = []
+        for i in range(num_classes):
+            # 生成HSV颜色空间的颜色，确保颜色饱和度和亮度适中
+            hue = i / num_classes
+            color = QColor.fromHsvF(hue, 0.8, 0.9)
+            self.class_colors.append(color)
+    
+    def set_class_names(self, names):
+        """设置类别名称列表"""
+        self.class_names = names
+        # 根据类别数量生成颜色
+        self.generate_colors(len(names))
     
     def update_display(self):
         """更新显示"""
@@ -86,25 +104,34 @@ class LabelVisualizerWidget(QWidget):
         display_image = self.current_image.copy()
         
         # 绘制标注框
-        if self.boxes:
+        if self.boxes and self.class_colors:
             for class_id, x, y, w, h in self.boxes:
-                color = self.class_colors[class_id]
-                rgb_color = (color.red(), color.green(), color.blue())
-                cv2.rectangle(display_image, 
-                            (x, y), 
-                            (x + w, y + h), 
-                            rgb_color, 
-                            self.line_thickness)
-                
-                if self.show_labels:
-                    label = f"Class {class_id}"
-                    cv2.putText(display_image, 
-                              label, 
-                              (x, y - 5),
-                              cv2.FONT_HERSHEY_SIMPLEX,
-                              self.font_scale,
-                              rgb_color,
-                              self.line_thickness)
+                # 确保class_id在有效范围内
+                if class_id < len(self.class_colors):
+                    color = self.class_colors[class_id]
+                    rgb_color = (color.red(), color.green(), color.blue())
+                    
+                    # 绘制矩形
+                    cv2.rectangle(display_image, 
+                                (x, y), 
+                                (x + w, y + h), 
+                                rgb_color, 
+                                self.line_thickness)
+                    
+                    # 绘制标签
+                    if self.show_labels:
+                        if self.class_names and class_id < len(self.class_names):
+                            label = self.class_names[class_id]
+                        else:
+                            label = f"Class {class_id}"
+                            
+                        cv2.putText(display_image, 
+                                  label, 
+                                  (x, y - 5),
+                                  cv2.FONT_HERSHEY_SIMPLEX,
+                                  self.font_scale,
+                                  rgb_color,
+                                  self.line_thickness)
         
         # 转换为QImage
         height, width, channel = display_image.shape
@@ -140,14 +167,4 @@ class LabelVisualizerWidget(QWidget):
         super().resizeEvent(event)
         self.update_display()
     
-    def generate_color(self, index):
-        """生成类别颜色"""
-        colors = [
-            QColor(255, 0, 0),    # 红
-            QColor(0, 255, 0),    # 绿
-            QColor(0, 0, 255),    # 蓝
-            QColor(255, 255, 0),  # 黄
-            QColor(255, 0, 255),  # 紫
-            QColor(0, 255, 255),  # 青
-        ]
-        return colors[index % len(colors)]
+   
