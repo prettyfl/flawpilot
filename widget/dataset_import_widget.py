@@ -422,6 +422,12 @@ class DatasetImportDialog(QDialog):
                         print(f"检测到类别数量: {num_classes}")
                     else:
                         return False, "data.yaml中未找到类别数量(nc)信息"
+                
+                # 保存yaml路径供后续使用
+                self.yaml_path = data_yaml
+                # 更新预览窗口的类别配置
+                self.preview_widget.load_yaml_config(data_yaml)
+                
             except Exception as e:
                 return False, f"读取data.yaml出错: {str(e)}"
             

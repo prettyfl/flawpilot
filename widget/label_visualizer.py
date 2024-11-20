@@ -4,22 +4,23 @@ from PyQt5.QtGui import QImage, QPainter, QPen, QColor, QPixmap
 import cv2
 import os
 import random
+import yaml
 
 class LabelVisualizerWidget(QWidget):
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, yaml_path=None):
         super().__init__(parent)
         
         # 创建布局
         self.layout = QVBoxLayout(self)
-        self.layout.setContentsMargins(0, 0, 0, 0)  # 移除边距
+        self.layout.setContentsMargins(0, 0, 0, 0)
         
         # 创建用于显示图片的QLabel
         self.image_label = QLabel()
         self.image_label.setAlignment(Qt.AlignCenter)
-        self.image_label.setMinimumSize(400, 300)  # 设置最小尺寸
+        self.image_label.setMinimumSize(400, 300)
         self.layout.addWidget(self.image_label)
         
-        # 初始化其他变量
+        # 初始化变量
         self.boxes = []
         self.current_image = None
         self.original_size = None
@@ -29,6 +30,22 @@ class LabelVisualizerWidget(QWidget):
         self.line_thickness = 2
         self.font_scale = 0.5
         
+        # 如果提供了YAML路径，加载类别名称
+        if yaml_path:
+            self.load_yaml_config(yaml_path)
+    
+    def load_yaml_config(self, yaml_path):
+        """从YAML文件加载配置"""
+        try:
+            with open(yaml_path, 'r', encoding='utf-8') as f:
+                data = yaml.safe_load(f)
+                if 'names' in data:
+                    self.set_class_names(data['names'])
+                    return True
+        except Exception as e:
+            print(f"Warning: Could not load class names from YAML: {str(e)}")
+            return False
+    
     def set_image(self, image_path, label_path=None):
         """设置要显示的图片和标注"""
         try:
