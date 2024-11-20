@@ -1,176 +1,153 @@
-from PyQt5.QtWidgets import QLabel
+from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QPixmap, QPainter, QPen, QColor, QImage
+from PyQt5.QtGui import QImage, QPainter, QPen, QColor, QPixmap
 import cv2
 import os
-import numpy as np
 
-class LabelVisualizerWidget(QLabel):
-    """标注可视化组件，用于显示图片和标注框"""
-    
+class LabelVisualizerWidget(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setMinimumSize(400, 400)
-        self.setAlignment(Qt.AlignCenter)
-        self.setText("等待图片...")
         
-        # 图像和标注相关属性
-        self.boxes = []  # 标注框列表：[(x, y, w, h), ...]
-        self.current_image = None  # 当前显示的图片
-        self.original_size = None  # 原始图片尺寸
-        self.class_names = None  # 类别名称列表
-        self.class_colors = None  # 类别颜色列表
+        # 创建布局
+        self.layout = QVBoxLayout(self)
+        self.layout.setContentsMargins(0, 0, 0, 0)  # 移除边距
         
-        # 显示选项
-        self.show_labels = True  # 是否显示类别标签
-        self.line_thickness = 2  # 边框粗细
-        self.font_scale = 0.5  # 字体大小
+        # 创建用于显示图片的QLabel
+        self.image_label = QLabel()
+        self.image_label.setAlignment(Qt.AlignCenter)
+        self.image_label.setMinimumSize(400, 300)  # 设置最小尺寸
+        self.layout.addWidget(self.image_label)
         
-    def set_class_info(self, class_names=None, class_colors=None):
-        """设置类别信息"""
-        self.class_names = class_names
-        self.class_colors = class_colors
+        # 初始化其他变量
+        self.boxes = []
+        self.current_image = None
+        self.original_size = None
+        self.class_names = None
+        self.class_colors = None
+        self.show_labels = True
+        self.line_thickness = 2
+        self.font_scale = 0.5
         
-        # 如果没有提供颜色，则随机生成
-        if class_names and not class_colors:
-            np.random.seed(42)
-            self.class_colors = [
-                tuple(map(int, np.random.randint(0, 255, 3)))
-                for _ in range(len(class_names))
-            ]
-    
     def set_image(self, image_path, label_path=None):
         """设置要显示的图片和标注"""
         try:
-            print(f"\n正在加载图片: {image_path}")
-            
             # 读取图片
-            image = cv2.imread(image_path)
-            if image is None:
-                raise Exception(f"无法读取图片: {image_path}")
+            self.current_image = cv2.imread(image_path)
+            if self.current_image is None:
+                raise Exception("无法读取图片")
             
-            image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-            self.original_size = image.shape[:2]  # (height, width)
-            height, width = self.original_size
+            # 转换为RGB
+            self.current_image = cv2.cvtColor(self.current_image, cv2.COLOR_BGR2RGB)
+            self.original_size = self.current_image.shape[:2]
             
-            # 清除之前的标注框
+            # 清空已有的框
             self.boxes = []
             
-            # 读取标注文件（如果有）
+            # 如果有标注文件，读取标注
             if label_path and os.path.exists(label_path):
-                self._load_labels(label_path, width, height)
-            
-            # 转换为QPixmap并显示
-            self._update_display(image)
-            
-        except Exception as e:
-            print(f"预览失败: {str(e)}")
-            import traceback
-            traceback.print_exc()
-            self.setText(f"预览失败: {str(e)}")
-            self.current_image = None
-            self.boxes = []
-    
-    def _load_labels(self, label_path, width, height):
-        """加载标注文件"""
-        print(f"正在读取标注文件: {label_path}")
-        try:
-            with open(label_path, 'r') as f:
-                for line in f:
-                    try:
-                        values = line.strip().split()
-                        if len(values) >= 5:
-                            # YOLO格式：class_id, x_center, y_center, width, height
-                            class_id = int(values[0])
-                            x_center_rel = float(values[1])
-                            y_center_rel = float(values[2])
-                            w_rel = float(values[3])
-                            h_rel = float(values[4])
+                with open(label_path, 'r') as f:
+                    for line in f:
+                        parts = line.strip().split()
+                        if len(parts) >= 5:
+                            # YOLO格式：class_id x_center y_center width height
+                            class_id = int(parts[0])
+                            x_center = float(parts[1])
+                            y_center = float(parts[2])
+                            width = float(parts[3])
+                            height = float(parts[4])
                             
                             # 转换为像素坐标
-                            x_center = int(x_center_rel * width)
-                            y_center = int(y_center_rel * height)
-                            w = int(w_rel * width)
-                            h = int(h_rel * height)
+                            img_h, img_w = self.original_size
+                            x = int((x_center - width/2) * img_w)
+                            y = int((y_center - height/2) * img_h)
+                            w = int(width * img_w)
+                            h = int(height * img_h)
                             
-                            # 存储标注信息：(x, y, w, h, class_id)
-                            self.boxes.append((
-                                max(0, x_center - w//2),  # x
-                                max(0, y_center - h//2),  # y
-                                w,  # width
-                                h,  # height
-                                class_id  # class_id
-                            ))
-                            
-                    except Exception as e:
-                        print(f"警告：解析标注行时出错: {str(e)}, 行内容: {line}")
-                        continue
-                        
+                            self.boxes.append((class_id, x, y, w, h))
+            
+            # 生成随机颜色（如果需要）
+            if not self.class_colors:
+                num_classes = max([box[0] for box in self.boxes]) + 1 if self.boxes else 0
+                self.class_colors = [self.generate_color(i) for i in range(max(num_classes, 1))]
+            
+            self.update_display()
+            
         except Exception as e:
-            print(f"读取标注文件时出错: {str(e)}")
-            raise
+            print(f"Error setting image: {str(e)}")
+            import traceback
+            traceback.print_exc()
     
-    def _update_display(self, image):
-        """更新显示的图片"""
-        height, width = image.shape[:2]
-        bytes_per_line = 3 * width
-        q_image = QImage(image.data, width, height, bytes_per_line, QImage.Format_RGB888)
-        pixmap = QPixmap.fromImage(q_image)
+    def update_display(self):
+        """更新显示"""
+        if self.current_image is None:
+            return
+            
+        # 创建副本用于绘制
+        display_image = self.current_image.copy()
         
-        # 保持宽高比缩放
-        scaled_pixmap = pixmap.scaled(
-            self.size(),
+        # 绘制标注框
+        if self.boxes:
+            for class_id, x, y, w, h in self.boxes:
+                color = self.class_colors[class_id]
+                rgb_color = (color.red(), color.green(), color.blue())
+                cv2.rectangle(display_image, 
+                            (x, y), 
+                            (x + w, y + h), 
+                            rgb_color, 
+                            self.line_thickness)
+                
+                if self.show_labels:
+                    label = f"Class {class_id}"
+                    cv2.putText(display_image, 
+                              label, 
+                              (x, y - 5),
+                              cv2.FONT_HERSHEY_SIMPLEX,
+                              self.font_scale,
+                              rgb_color,
+                              self.line_thickness)
+        
+        # 转换为QImage
+        height, width, channel = display_image.shape
+        bytes_per_line = 3 * width
+        q_image = QImage(display_image.data,
+                        width,
+                        height,
+                        bytes_per_line,
+                        QImage.Format_RGB888)
+        
+        # 获取当前可用空间
+        available_width = self.image_label.width()
+        available_height = self.image_label.height()
+        
+        # 计算缩放比例
+        scale_w = available_width / width
+        scale_h = available_height / height
+        scale = min(scale_w, scale_h)
+        
+        # 缩放图片
+        scaled_pixmap = QPixmap.fromImage(q_image).scaled(
+            int(width * scale),
+            int(height * scale),
             Qt.KeepAspectRatio,
             Qt.SmoothTransformation
         )
         
-        self.setPixmap(scaled_pixmap)
-        self.current_image = scaled_pixmap
-        self.update()  # 触发重绘
+        # 显示图片
+        self.image_label.setPixmap(scaled_pixmap)
     
-    def paintEvent(self, event):
-        """重写绘制事件，添加标注框"""
-        super().paintEvent(event)
-        
-        if not (self.current_image and self.boxes and self.original_size):
-            return
-            
-        try:
-            painter = QPainter(self)
-            
-            # 计算缩放比例和偏移量
-            orig_h, orig_w = self.original_size
-            scaled_w = self.current_image.width()
-            scaled_h = self.current_image.height()
-            scale = min(scaled_w / orig_w, scaled_h / orig_h)
-            x_offset = (self.width() - scaled_w) // 2
-            y_offset = (self.height() - scaled_h) // 2
-            
-            # 绘制所有标注框
-            for box in self.boxes:
-                x, y, w, h, class_id = box
-                
-                # 获取颜色
-                color = self.class_colors[class_id] if self.class_colors else (255, 0, 0)
-                pen = QPen(QColor(*color))
-                pen.setWidth(self.line_thickness)
-                painter.setPen(pen)
-                
-                # 计算缩放后的坐标和尺寸
-                box_x = int(x * scale) + x_offset
-                box_y = int(y * scale) + y_offset
-                box_w = int(w * scale)
-                box_h = int(h * scale)
-                
-                # 绘制边框
-                painter.drawRect(box_x, box_y, box_w, box_h)
-                
-                # 绘制标签
-                if self.show_labels and self.class_names:
-                    label = self.class_names[class_id]
-                    painter.drawText(box_x, box_y - 5, label)
-                    
-        except Exception as e:
-            print(f"绘制标注框时出错: {str(e)}")
-            import traceback
-            traceback.print_exc() 
+    def resizeEvent(self, event):
+        """窗口大小改变时重绘"""
+        super().resizeEvent(event)
+        self.update_display()
+    
+    def generate_color(self, index):
+        """生成类别颜色"""
+        colors = [
+            QColor(255, 0, 0),    # 红
+            QColor(0, 255, 0),    # 绿
+            QColor(0, 0, 255),    # 蓝
+            QColor(255, 255, 0),  # 黄
+            QColor(255, 0, 255),  # 紫
+            QColor(0, 255, 255),  # 青
+        ]
+        return colors[index % len(colors)]

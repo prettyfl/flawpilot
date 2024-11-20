@@ -171,22 +171,31 @@ class DatasetImportDialog(QDialog):
         right_layout = QtWidgets.QVBoxLayout(self.right_container)
         
         # 图片列表
+        list_container = QtWidgets.QWidget()
+        list_layout = QtWidgets.QVBoxLayout(list_container)
         self.image_list = QListWidget()
         self.image_list.itemClicked.connect(self.on_image_selected)
-        right_layout.addWidget(QLabel("数据集预览"))
-        right_layout.addWidget(self.image_list)
-        
-        right_layout.addStretch()
+        list_layout.addWidget(QLabel("数据集预览"))
+        list_layout.addWidget(self.image_list)
         
         # 预览区域
+        preview_container = QtWidgets.QWidget()
+        preview_layout = QtWidgets.QVBoxLayout(preview_container)
         self.preview_widget = LabelVisualizerWidget()
-        right_layout.addWidget(self.preview_widget)
+        preview_layout.addWidget(self.preview_widget)
         
+        # 设置右侧布局的拉伸因子
+        right_layout.addWidget(list_container, 1)  # 列表占1份
+        right_layout.addWidget(preview_container, 2)  # 预览区域占2份
+        
+        # 设置分割器
         self.splitter = QtWidgets.QSplitter(Qt.Horizontal)
         self.splitter.addWidget(self.left_container)
         self.splitter.addWidget(self.right_container)
-        self.splitter.setSizes([250, 1000])
-
+        
+        # 设置初始大小
+        self.splitter.setSizes([400, 800])  # 左侧400像素，右侧800像素
+        
         main_layout = QtWidgets.QVBoxLayout(self)
         main_layout.addWidget(self.splitter)
         
@@ -547,7 +556,7 @@ class DatasetImportDialog(QDialog):
             elif "disk space" in error_msg:
                 msg = "磁盘空间不足\n\n解决方法：请清理磁盘空间后重试"
             elif "corrupted" in error_msg:
-                msg = "数据集文件已损坏\n\n解决方法：请检查数据集完整性，必要时重新下载或准备数据集"
+                msg = "数据集文件已损坏\n\n解决方法：请检查数据集完整性，必要时重新下载或准备��据集"
             else:
                 msg = f"处理数据集时发生错误：{str(e)}\n\n解决方法：请检查数据集格式是否正确，确保所有必需文件存在"
             
