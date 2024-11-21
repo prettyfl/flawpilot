@@ -15,7 +15,7 @@ import numpy as np
 import glob
 import shutil
 import random
-from label_visualizer import LabelVisualizerWidget
+from widget.label_visualizer import LabelVisualizerWidget
 
 class DatasetImportDialog(QDialog):
     # 定义信号
@@ -403,7 +403,7 @@ class DatasetImportDialog(QDialog):
                         label_files.append(os.path.join(root, file))
             
             print(f"找到图片文件数量: {len(image_files)}")
-            print(f"找到标注文件数量: {len(label_files)}")
+            print(f"找到标注文��数量: {len(label_files)}")
             
             if not image_files:
                 return False, "未在images目录及其子目录中找到图片文件"
@@ -562,7 +562,7 @@ class DatasetImportDialog(QDialog):
             elif "disk space" in error_msg:
                 msg = "磁盘空间不足\n\n解决方法：请清理磁盘空间后重试"
             elif "corrupted" in error_msg:
-                msg = "数据集文件已损坏\n\n解决方法：请检查数据集完整性，必要时重新下载或准备��据集"
+                msg = "数据集文件已损坏\n\n解决方法：请检查数据集完整性，必要时重新下载或准备据集"
             else:
                 msg = f"处理数据集时发生错误：{str(e)}\n\n解决方法：请检查数据集格式是否正确，确保所有必需文件存在"
             
