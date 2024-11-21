@@ -83,10 +83,16 @@ class LabelVisualizerWidget(QWidget):
                             h = int(height * img_h)
                             
                             self.boxes.append((class_id, x, y, w, h))
-                    
+
+                    print(f"读取标注: class_id={class_id}, 坐标=({x},{y},{w},{h})")
+                    if self.class_names:
+                        print(f"对应类别名称: {self.class_names[class_id] if class_id < len(self.class_names) else 'unknown'}")
+                        
                     # 确保有足够的颜色
                     if not self.class_colors or len(self.class_colors) <= max(class_ids):
                         self.generate_colors(max(class_ids) + 1)
+                    # 调试输出
+                    
             
             self.update_display()
             
