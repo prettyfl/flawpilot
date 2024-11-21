@@ -1,149 +1,285 @@
-from PyQt5 import QtCore, QtGui, QtWidgets
-import PyQt5.QtWidgets
+import sys
+import os
+from PyQt5 import QtCore, QtWidgets
 from PyQt5.QtCore import Qt
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 import numpy as np
 
+# 添加项目根目录到系统路径
+current_dir = os.path.dirname(os.path.abspath(__file__))
+project_root = os.path.dirname(current_dir)
+sys.path.insert(0, project_root)
+
+# 现在可以导入其他模块
+from widget.label_visualizer import LabelVisualizerWidget
+from widget.dataset_import_widget import DatasetImportDialog
+
 class ValidWidget(QtWidgets.QWidget):
     def __init__(self):
         super().__init__()
         self.setupUi()
+        self.connectSignals()
 
     def setupUi(self):
+        """设置UI界面"""
         self.setObjectName("ValidWidget")
-        self.resize(800, 600)
+        self.resize(1200, 800)
 
-        self.left_container = QtWidgets.QWidget()
-        left_layout = QtWidgets.QVBoxLayout(self.left_container)
+        # 主布局使用水平分割器
+        self.main_splitter = QtWidgets.QSplitter(Qt.Horizontal)
+        
+        # 左侧控制面板
+        self.left_panel = QtWidgets.QWidget()
+        left_layout = QtWidgets.QVBoxLayout(self.left_panel)
 
-        # 评估模型区域
-        self.groupBox_eval_model = QtWidgets.QGroupBox("评估模型")
-        self.layout_eval_model = QtWidgets.QVBoxLayout(self.groupBox_eval_model)
+        # 1. 数据集选择区域
+        self.dataset_group = QtWidgets.QGroupBox("数据集选择")
+        dataset_layout = QtWidgets.QVBoxLayout()
+        
+        # 数据集路径显示和选择
+        path_layout = QtWidgets.QHBoxLayout()
+        self.dataset_path_label = QtWidgets.QLabel("当前数据集：未选择")
+        self.select_dataset_btn = QtWidgets.QPushButton("选择数据集")
+        path_layout.addWidget(self.dataset_path_label)
+        path_layout.addWidget(self.select_dataset_btn)
+        dataset_layout.addLayout(path_layout)
+        
+        # 数据集统计信息
+        self.dataset_info_label = QtWidgets.QLabel("数据集信息：\n- 测试集：0张图片\n- 类别数：0")
+        dataset_layout.addWidget(self.dataset_info_label)
+        
+        self.dataset_group.setLayout(dataset_layout)
+        left_layout.addWidget(self.dataset_group)
 
-        # 评估模型选择
-        self.model_selection_layout = QtWidgets.QHBoxLayout()
-        self.label_model_selection = QtWidgets.QLabel("选择模型:")
-        self.cmbModelSelection = QtWidgets.QComboBox()
-        self.cmbModelSelection.addItem("DeeplabV3Plus")
-        self.cmbModelSelection.addItem("UNet")
-        self.btnReEvaluate = QtWidgets.QPushButton("重新评估")
-        self.model_selection_layout.addWidget(self.label_model_selection)
-        self.model_selection_layout.addWidget(self.cmbModelSelection)
-        self.model_selection_layout.addWidget(self.btnReEvaluate)
-        self.model_selection_layout.addStretch()
-        self.layout_eval_model.addLayout(self.model_selection_layout)
+        # 2. 模型选择区域
+        self.model_group = QtWidgets.QGroupBox("模型选择")
+        model_layout = QtWidgets.QVBoxLayout()
+        
+        # 模型类型选择
+        type_layout = QtWidgets.QHBoxLayout()
+        self.model_type_label = QtWidgets.QLabel("模型类型:")
+        self.model_type_combo = QtWidgets.QComboBox()
+        self.model_type_combo.addItems(["YOLOv8", "DeeplabV3Plus", "UNet"])
+        type_layout.addWidget(self.model_type_label)
+        type_layout.addWidget(self.model_type_combo)
+        model_layout.addLayout(type_layout)
+        
+        # 模型权重选择
+        weights_layout = QtWidgets.QHBoxLayout()
+        self.weights_path_label = QtWidgets.QLabel("模型权重：未选择")
+        self.select_weights_btn = QtWidgets.QPushButton("选择权重文件")
+        weights_layout.addWidget(self.weights_path_label)
+        weights_layout.addWidget(self.select_weights_btn)
+        model_layout.addLayout(weights_layout)
+        
+        self.model_group.setLayout(model_layout)
+        left_layout.addWidget(self.model_group)
 
-        # 评估参数
-        self.iou_layout = QtWidgets.QHBoxLayout()
-        self.label_iou_threshold = QtWidgets.QLabel("交并比 (IOU):")
-        self.input_iou_threshold = QtWidgets.QDoubleSpinBox()
-        self.input_iou_threshold.setDecimals(2)
-        self.input_iou_threshold.setRange(0.0, 1.0)
-        self.input_iou_threshold.setValue(0.0)
-        self.iou_layout.addWidget(self.label_iou_threshold)
-        self.iou_layout.addWidget(self.input_iou_threshold)
-        self.iou_layout.addStretch()
-        self.layout_eval_model.addLayout(self.iou_layout)
+        # 3. 验证参数设置
+        self.params_group = QtWidgets.QGroupBox("验证参数")
+        params_layout = QtWidgets.QVBoxLayout()
+        
+        # 置信度阈值
+        conf_layout = QtWidgets.QHBoxLayout()
+        self.conf_label = QtWidgets.QLabel("置信度阈值:")
+        self.conf_slider = QtWidgets.QSlider(Qt.Horizontal)
+        self.conf_slider.setRange(0, 100)
+        self.conf_slider.setValue(50)
+        self.conf_value_label = QtWidgets.QLabel("0.50")
+        conf_layout.addWidget(self.conf_label)
+        conf_layout.addWidget(self.conf_slider)
+        conf_layout.addWidget(self.conf_value_label)
+        params_layout.addLayout(conf_layout)
+        
+        # IoU阈值
+        iou_layout = QtWidgets.QHBoxLayout()
+        self.iou_label = QtWidgets.QLabel("IoU阈值:")
+        self.iou_slider = QtWidgets.QSlider(Qt.Horizontal)
+        self.iou_slider.setRange(0, 100)
+        self.iou_slider.setValue(50)
+        self.iou_value_label = QtWidgets.QLabel("0.50")
+        iou_layout.addWidget(self.iou_label)
+        iou_layout.addWidget(self.iou_slider)
+        iou_layout.addWidget(self.iou_value_label)
+        params_layout.addLayout(iou_layout)
+        
+        self.params_group.setLayout(params_layout)
+        left_layout.addWidget(self.params_group)
 
-        self.confidence_threshold_layout = QtWidgets.QHBoxLayout()
-        self.label_confidence_threshold = QtWidgets.QLabel("置信度阈值:")
-        self.input_confidence_threshold = QtWidgets.QDoubleSpinBox()
-        self.input_confidence_threshold.setDecimals(2)
-        self.input_confidence_threshold.setRange(0.0, 1.0)
-        self.input_confidence_threshold.setValue(0.0)
-        self.confidence_threshold_layout.addWidget(self.label_confidence_threshold)
-        self.confidence_threshold_layout.addWidget(self.input_confidence_threshold)
-        self.confidence_threshold_layout.addStretch()
-        self.layout_eval_model.addLayout(self.confidence_threshold_layout)
-
-        # 模型评估结果
-        self.result_layout = QtWidgets.QVBoxLayout()
-        self.label_eval_result = QtWidgets.QLabel("评估结果:")
-        self.text_eval_result = QtWidgets.QTextEdit()
-        self.text_eval_result.setReadOnly(True)
-        self.result_layout.addWidget(self.label_eval_result)
-        self.result_layout.addWidget(self.text_eval_result)
-        self.layout_eval_model.addLayout(self.result_layout)
-
+        # 4. 验证控制区域
+        self.control_group = QtWidgets.QGroupBox("验证控制")
+        control_layout = QtWidgets.QVBoxLayout()
+        
         # 进度条
-        self.progress_layout = QtWidgets.QHBoxLayout()
-        self.label_progress = QtWidgets.QLabel("完成进度:")
         self.progress_bar = QtWidgets.QProgressBar()
+        control_layout.addWidget(self.progress_bar)
+        
+        # 控制按钮
+        buttons_layout = QtWidgets.QHBoxLayout()
+        self.start_valid_btn = QtWidgets.QPushButton("开始验证")
+        self.stop_valid_btn = QtWidgets.QPushButton("停止验证")
+        self.stop_valid_btn.setEnabled(False)
+        buttons_layout.addWidget(self.start_valid_btn)
+        buttons_layout.addWidget(self.stop_valid_btn)
+        control_layout.addLayout(buttons_layout)
+        
+        self.control_group.setLayout(control_layout)
+        left_layout.addWidget(self.control_group)
+
+        # 5. 验证结果显示
+        self.results_group = QtWidgets.QGroupBox("验证结果")
+        results_layout = QtWidgets.QVBoxLayout()
+        
+        # 结果表格
+        self.results_table = QtWidgets.QTableWidget(3, 2)
+        self.results_table.setHorizontalHeaderLabels(["指标", "数值"])
+        self.results_table.setItem(0, 0, QtWidgets.QTableWidgetItem("mAP@0.5"))
+        self.results_table.setItem(1, 0, QtWidgets.QTableWidgetItem("mAP@0.5:0.95"))
+        self.results_table.setItem(2, 0, QtWidgets.QTableWidgetItem("推理速度"))
+        self.results_table.horizontalHeader().setStretchLastSection(True)
+        results_layout.addWidget(self.results_table)
+        
+        self.results_group.setLayout(results_layout)
+        left_layout.addWidget(self.results_group)
+
+        # 右侧显示面板
+        self.right_panel = QtWidgets.QWidget()
+        right_layout = QtWidgets.QVBoxLayout(self.right_panel)
+
+        # 图片预览和结果显示区域
+        self.preview_splitter = QtWidgets.QSplitter(Qt.Vertical)
+        
+        # 预览列表
+        self.preview_list = QtWidgets.QListWidget()
+        self.preview_splitter.addWidget(self.preview_list)
+        
+        # 预览显示
+        self.preview_widget = LabelVisualizerWidget()
+        self.preview_splitter.addWidget(self.preview_widget)
+        
+        right_layout.addWidget(self.preview_splitter)
+
+        # 添加左右面板到主分割器
+        self.main_splitter.addWidget(self.left_panel)
+        self.main_splitter.addWidget(self.right_panel)
+        self.main_splitter.setSizes([400, 800])
+
+        # 主布局
+        main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.addWidget(self.main_splitter)
+        self.setLayout(main_layout)
+
+    def connectSignals(self):
+        """连接信号和槽"""
+        # 数据集选择
+        self.select_dataset_btn.clicked.connect(self.select_dataset)
+        
+        # 模型权重选择
+        self.select_weights_btn.clicked.connect(self.select_weights)
+        
+        # 验证参数变化
+        self.conf_slider.valueChanged.connect(self.update_conf_label)
+        self.iou_slider.valueChanged.connect(self.update_iou_label)
+        
+        # 验证控制
+        self.start_valid_btn.clicked.connect(self.start_validation)
+        self.stop_valid_btn.clicked.connect(self.stop_validation)
+        
+        # 预览列表选择
+        self.preview_list.itemClicked.connect(self.on_preview_item_selected)
+
+    def select_dataset(self):
+        """选择数据集"""
+        dialog = DatasetImportDialog(self)
+        if dialog.exec_() == QtWidgets.QDialog.Accepted:
+            self.dataset_info = dialog.dataset_info
+            self.update_dataset_info()
+            self.load_preview_list()
+
+    def select_weights(self):
+        """选择模型权重文件"""
+        file_path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self,
+            "选择模型权重文件",
+            "",
+            "Weight Files (*.pt *.pth);;All Files (*.*)"
+        )
+        if file_path:
+            self.weights_path_label.setText(f"模型权重：{file_path}")
+
+    def update_conf_label(self, value):
+        """更新置信度标签"""
+        self.conf_value_label.setText(f"{value/100:.2f}")
+
+    def update_iou_label(self, value):
+        """更新IoU标签"""
+        self.iou_value_label.setText(f"{value/100:.2f}")
+
+    def update_dataset_info(self):
+        """更新数据集信息显示"""
+        if hasattr(self, 'dataset_info'):
+            self.dataset_path_label.setText(f"当前数据集：{self.dataset_info['processed_path']}")
+            self.dataset_info_label.setText(
+                f"数据集信息：\n"
+                f"- 测试集：{self.dataset_info['test_count']}张图片\n"
+                f"- 类别数：{self.dataset_info['stats']['categories']}"
+            )
+
+    def load_preview_list(self):
+        """加载预览列表"""
+        self.preview_list.clear()
+        if hasattr(self, 'dataset_info'):
+            test_dir = os.path.join(self.dataset_info['processed_path'], 'test', 'images')
+            if os.path.exists(test_dir):
+                for img_file in os.listdir(test_dir):
+                    if img_file.lower().endswith(('.jpg', '.jpeg', '.png')):
+                        self.preview_list.addItem(img_file)
+
+    def on_preview_item_selected(self, item):
+        """处理预览项选择"""
+        if hasattr(self, 'dataset_info'):
+            img_file = item.text()
+            img_path = os.path.join(self.dataset_info['processed_path'], 'test', 'images', img_file)
+            label_file = os.path.splitext(img_file)[0] + '.txt'
+            label_path = os.path.join(self.dataset_info['processed_path'], 'test', 'labels', label_file)
+            self.preview_widget.set_image(img_path, label_path)
+
+    def start_validation(self):
+        """开始验证"""
+        # 检查必要条件
+        if not hasattr(self, 'dataset_info'):
+            QtWidgets.QMessageBox.warning(self, "警告", "请先选择数据集")
+            return
+        if self.weights_path_label.text() == "模型权重：未选择":
+            QtWidgets.QMessageBox.warning(self, "警告", "请先选择模型权重文件")
+            return
+
+        # 更新UI状态
+        self.start_valid_btn.setEnabled(False)
+        self.stop_valid_btn.setEnabled(True)
         self.progress_bar.setValue(0)
-        self.progress_layout.addWidget(self.label_progress)
-        self.progress_layout.addWidget(self.progress_bar)
-        self.layout_eval_model.addLayout(self.progress_layout)
 
-        # 预览测试图片
-        self.preview_layout = QtWidgets.QHBoxLayout()
-        self.label_preview = QtWidgets.QLabel("预览测试图片:")
-        self.btnPreviewImage = QtWidgets.QPushButton("预览")
-        self.preview_layout.addWidget(self.label_preview)
-        self.preview_layout.addWidget(self.btnPreviewImage)
-        self.preview_layout.addStretch()
-        self.layout_eval_model.addLayout(self.preview_layout)
+        # TODO: 实现验证逻辑
+        # 这里需要调用实际的验证代码
+        pass
 
-        # 保存模型选项
-        self.save_model_layout = QtWidgets.QHBoxLayout()
-        self.checkbox_save_model = QtWidgets.QCheckBox("是否保存为预训练模型")
-        self.btnSaveModel = QtWidgets.QPushButton("保存模型")
-        self.save_model_layout.addWidget(self.checkbox_save_model)
-        self.save_model_layout.addWidget(self.btnSaveModel)
-        self.save_model_layout.addStretch()
-        self.layout_eval_model.addLayout(self.save_model_layout)
-
-        # 添加评估模型组到主布局
-        left_layout.addWidget(self.groupBox_eval_model)
-        left_layout.addStretch()
-
-        # 设置按钮的信号与槽
-        self.btnReEvaluate.clicked.connect(self.re_evaluate)
-        self.btnPreviewImage.clicked.connect(self.preview_image)
-        self.btnSaveModel.clicked.connect(self.save_model)
-
-        self.right_container = QtWidgets.QWidget()
-        self.charts_layout = QtWidgets.QVBoxLayout(self.right_container)
-
-        self.train_fig = Figure(figsize=(4, 3), dpi=100)
-        ax1 = self.train_fig.add_subplot(111)
-        x = np.linspace(0, 10, 100)
-        y = np.sin(x)
-        ax1.plot(x, y)
-        self.train_canvas = FigureCanvas(self.train_fig)
-        self.charts_layout.addWidget(self.train_canvas)
-
-        self.valid_fig = Figure(figsize=(4, 3), dpi=100)
-        ax2 = self.valid_fig.add_subplot(111)
-        y = np.cos(x)
-        ax2.plot(x, y)
-        self.valid_canvas = FigureCanvas(self.valid_fig)
-        self.charts_layout.addWidget(self.valid_canvas)
-
-        self.splitter = QtWidgets.QSplitter(Qt.Horizontal)
-        self.splitter.addWidget(self.left_container)
-        self.splitter.addWidget(self.right_container)
-        self.splitter.setSizes([250, 1000])
-
-        self.main_layout = QtWidgets.QVBoxLayout(self)
-        self.main_layout.addWidget(self.splitter)
-
-
-    def re_evaluate(self):
-        self.text_eval_result.append("重新评估模型...")
-
-    def preview_image(self):
-        self.text_eval_result.append("预览测试图片...")
-
-    def save_model(self):
-        if self.checkbox_save_model.isChecked():
-            self.text_eval_result.append("保存为预训练模型...")
-        else:
-            self.text_eval_result.append("不保存为预训练模型...")
+    def stop_validation(self):
+        """停止验证"""
+        # TODO: 实现停止验证逻辑
+        self.start_valid_btn.setEnabled(True)
+        self.stop_valid_btn.setEnabled(False)
 
 if __name__ == "__main__":
     import sys
-    app = QtWidgets.QApplication(sys.argv)
+    from PyQt5.QtWidgets import QApplication
+    
+    # 添加项目根目录到系统路径
+    current_dir = os.path.dirname(os.path.abspath(__file__))
+    project_root = os.path.dirname(current_dir)
+    sys.path.insert(0, project_root)
+    
+    app = QApplication(sys.argv)
     window = ValidWidget()
     window.show()
     sys.exit(app.exec_())
