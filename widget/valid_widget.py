@@ -242,8 +242,15 @@ class ValidWidget(QtWidgets.QWidget):
                 )
                 return
                 
-            # 更新界面
-            self.dataset_info = dataset_info
+            # 确保dataset_info包含所有必需的键
+            self.dataset_info = {
+                'processed_path': dataset_path,  # 使用选择的路径作为processed_path
+                'test_count': dataset_info.get('test_count', 0),
+                'stats': {
+                    'categories': dataset_info.get('num_classes', 0)
+                }
+            }
+            
             self.update_dataset_info()
             self.load_preview_list()
             
