@@ -14,6 +14,7 @@ sys.path.insert(0, project_root)
 # 现在可以导入其他模块
 from widget.label_visualizer import LabelVisualizerWidget
 from widget.dataset_import_widget import DatasetImportDialog
+from widget.dataset_validator import DatasetValidator
 
 class ValidWidget(QtWidgets.QWidget):
     def __init__(self):
@@ -211,11 +212,47 @@ class ValidWidget(QtWidgets.QWidget):
                 return
 
         # 如果要重新选择，则打开导入对话框
-        dialog = DatasetImportDialog(self)
-        if dialog.exec_() == QtWidgets.QDialog.Accepted:
-            self.dataset_info = dialog.dataset_info
+        try:
+        # 选择数据集目录
+            dataset_path = QtWidgets.QFileDialog.getExistingDirectory(
+                self,
+                "选择数据集目录",
+                "",
+                QtWidgets.QFileDialog.ShowDirsOnly
+            )
+            
+            if not dataset_path:
+                return
+                
+            # 使用DatasetValidator验证数据集
+            valid, error_msg, dataset_info = DatasetValidator.validate_yolo_dataset(dataset_path)
+            
+            if not valid:
+                # 获取正确的目录结构说明
+                format_guide = DatasetValidator.get_format_guide('YOLO')
+                error_message = (
+                    f"验证失败: {error_msg}\n\n"
+                    f"正确的YOLO数据集格式应为:\n{format_guide}"
+                )
+                
+                QtWidgets.QMessageBox.warning(
+                    self,
+                    "数据集错误",
+                    error_message
+                )
+                return
+                
+            # 更新界面
+            self.dataset_info = dataset_info
             self.update_dataset_info()
             self.load_preview_list()
+            
+        except Exception as e:
+            QtWidgets.QMessageBox.critical(
+                self,
+                "错误",
+                f"加载数据集时发生错误：{str(e)}"
+            )
 
     def select_weights(self):
         """选择模型权重文件"""
