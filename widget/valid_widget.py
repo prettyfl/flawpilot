@@ -18,6 +18,7 @@ from widget.dataset_import_widget import DatasetImportDialog
 class ValidWidget(QtWidgets.QWidget):
     def __init__(self):
         super().__init__()
+        self.dataset_info = None  # 添加数据集信息属性
         self.setupUi()
         self.connectSignals()
 
@@ -189,8 +190,27 @@ class ValidWidget(QtWidgets.QWidget):
         # 预览列表选择
         self.preview_list.itemClicked.connect(self.on_preview_item_selected)
 
+    def set_dataset(self, dataset_info):
+        """设置数据集信息"""
+        self.dataset_info = dataset_info
+        self.update_dataset_info()
+        self.load_preview_list()
+
     def select_dataset(self):
         """选择数据集"""
+        # 如果已经有数据集信息，直接显示提示
+        if self.dataset_info:
+            reply = QtWidgets.QMessageBox.question(
+                self,
+                "提示",
+                "已存在导入的数据集，是否重新选择？",
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                QtWidgets.QMessageBox.No
+            )
+            if reply == QtWidgets.QMessageBox.No:
+                return
+
+        # 如果要重新选择，则打开导入对话框
         dialog = DatasetImportDialog(self)
         if dialog.exec_() == QtWidgets.QDialog.Accepted:
             self.dataset_info = dialog.dataset_info

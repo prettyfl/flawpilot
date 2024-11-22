@@ -200,6 +200,8 @@ class MainWindow(QMainWindow):
         try:
             # 更新训练窗口的数据集信息
             self.train_view.set_dataset(dataset_info)
+            # 同时更新验证窗口的数据集信息
+            self.valid_view.set_dataset(dataset_info)
             
             # 切换到训练窗口
             self.show_train()
