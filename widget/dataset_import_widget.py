@@ -235,37 +235,22 @@ class DatasetImportDialog(QDialog):
                 )
                 
                 # 使用QMessageBox显示错误信息
-                error_dialog = QMessageBox(self)
-                error_dialog.setIcon(QMessageBox.Warning)
-                error_dialog.setWindowTitle("验证失败")
-                error_dialog.setText(error_message)
-                error_dialog.setStandardButtons(QMessageBox.Ok)
+                self.show_error_message("验证失败", error_message)
                 
                 # 重置界面状态
                 self.path_edit.setText("未选择")
                 self.import_btn.setEnabled(False)
                 self.image_list.clear()
-                self.preview_widget.clear()  # 假设LabelVisualizerWidget有clear方法
-                
-                # 显示错误对话框
-                error_dialog.exec_()
+                self.preview_widget.clear()
                 
         except Exception as e:
-            # 处理其他异常
-            error_dialog = QMessageBox(self)
-            error_dialog.setIcon(QMessageBox.Critical)
-            error_dialog.setWindowTitle("错误")
-            error_dialog.setText(f"验证数据集时发生错误：{str(e)}")
-            error_dialog.setStandardButtons(QMessageBox.Ok)
+            self.show_error_message("错误", f"验证数据集时发生错误：{str(e)}")
             
             # 重置界面状态
             self.path_edit.setText("未选择")
             self.import_btn.setEnabled(False)
             self.image_list.clear()
-            self.preview_widget.clear()  # 假设LabelVisualizerWidget有clear方法
-            
-            # 显示错误对话框
-            error_dialog.exec_()
+            self.preview_widget.clear()
 
     def update_dataset_info(self):
         """更新数据集信息显示"""
@@ -626,24 +611,8 @@ class DatasetImportDialog(QDialog):
             raise Exception(error_msg)
 
     def get_category_count(self, labels_dir):
-        """获取数据集中的类别数量"""
-        try:
-            # 读取所标签文件
-            class_ids = set()
-            for root, _, files in os.walk(labels_dir):
-                for file in files:
-                    if file.endswith('.txt'):
-                        with open(os.path.join(root, file), 'r') as f:
-                            for line in f:
-                                class_id = int(line.split()[0])
-                                class_ids.add(class_id)
-            
-            # 返回最大类别ID + 1（因为类别ID从0开始）
-            return max(class_ids) + 1 if class_ids else 0
-            
-        except Exception as e:
-            print(f"Warning: Error counting categories: {str(e)}")
-            return 0
+        """获取数据集中的类别数量 - 直接调用DatasetValidator的方法"""
+        return DatasetValidator.get_category_count(labels_dir)
 
     def process_coco_dataset(self, dataset_info, processed_path):
         """处理COCO格式数据集"""
@@ -698,7 +667,7 @@ class DatasetImportDialog(QDialog):
             if not os.path.exists(image_path):
                 raise Exception(f"图片文件不存在: {image_path}")
                 
-            # 更新预���
+            # 更新预览
             self.preview_widget.set_image(image_path, label_path)
             
         except Exception as e:
