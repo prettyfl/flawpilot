@@ -190,4 +190,10 @@ class LabelVisualizerWidget(QWidget):
         super().resizeEvent(event)
         self.update_display()
     
+    def clear(self):
+        """清除预览区域的内容"""
+        if hasattr(self, 'scene'):
+            self.scene.clear()
+        # 如果有其他需要清理的内容，在这里添加
+    
    

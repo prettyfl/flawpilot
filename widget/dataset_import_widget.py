@@ -227,21 +227,45 @@ class DatasetImportDialog(QDialog):
                 self.import_btn.setEnabled(True)
                 self.update_image_list()
             else:
+                # 创建详细的错误消息
                 format_guide = DatasetValidator.get_format_guide(format_type)
                 error_message = (
                     f"验证失败: {error_msg}\n\n"
                     f"正确的{format_type}数据集格式应为:\n{format_guide}"
                 )
-                QMessageBox.warning(self, "验证失败", error_message)
+                
+                # 使用QMessageBox显示错误信息
+                error_dialog = QMessageBox(self)
+                error_dialog.setIcon(QMessageBox.Warning)
+                error_dialog.setWindowTitle("验证失败")
+                error_dialog.setText(error_message)
+                error_dialog.setStandardButtons(QMessageBox.Ok)
+                
+                # 重置界面状态
+                self.path_edit.setText("未选择")
                 self.import_btn.setEnabled(False)
                 self.image_list.clear()
-                self.preview_widget.setText("验证失败")
+                self.preview_widget.clear()  # 假设LabelVisualizerWidget有clear方法
+                
+                # 显示错误对话框
+                error_dialog.exec_()
                 
         except Exception as e:
-            QMessageBox.critical(self, "错误", f"验证数据集时发生错误：{str(e)}")
+            # 处理其他异常
+            error_dialog = QMessageBox(self)
+            error_dialog.setIcon(QMessageBox.Critical)
+            error_dialog.setWindowTitle("错误")
+            error_dialog.setText(f"验证数据集时发生错误：{str(e)}")
+            error_dialog.setStandardButtons(QMessageBox.Ok)
+            
+            # 重置界面状态
+            self.path_edit.setText("未选择")
             self.import_btn.setEnabled(False)
             self.image_list.clear()
-            self.preview_widget.setText("验证失败")
+            self.preview_widget.clear()  # 假设LabelVisualizerWidget有clear方法
+            
+            # 显示错误对话框
+            error_dialog.exec_()
 
     def update_dataset_info(self):
         """更新数据集信息显示"""
@@ -674,7 +698,7 @@ class DatasetImportDialog(QDialog):
             if not os.path.exists(image_path):
                 raise Exception(f"图片文件不存在: {image_path}")
                 
-            # 更新预览
+            # 更新预���
             self.preview_widget.set_image(image_path, label_path)
             
         except Exception as e:
