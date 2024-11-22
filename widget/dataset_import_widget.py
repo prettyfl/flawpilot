@@ -7,7 +7,7 @@ from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QPixmap, QPainter, QPen, QColor, QImage
 import os
-import json
+import sys
 import xml.etree.ElementTree as ET
 import re
 import cv2
@@ -15,7 +15,14 @@ import numpy as np
 import glob
 import shutil
 import random
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+project_root = os.path.dirname(current_dir)
+if project_root not in sys.path:
+    sys.path.append(project_root)
+
 from widget.label_visualizer import LabelVisualizerWidget
+from widget.dataset_validator import DatasetValidator
 
 class DatasetImportDialog(QDialog):
     # 定义信号
@@ -212,20 +219,15 @@ class DatasetImportDialog(QDialog):
         """验证数据集格式和完整性"""
         try:
             format_type = self.format_combo.currentText()
-            
-            if format_type == "COCO":
-                valid, error_msg = self.validate_coco_dataset(path)
-            elif format_type == "VOC":
-                valid, error_msg = self.validate_voc_dataset(path)
-            elif format_type == "YOLO":
-                valid, error_msg = self.validate_yolo_dataset(path)
+            valid, error_msg, dataset_info = DatasetValidator.validate_dataset(path, format_type)
             
             if valid:
+                self.dataset_info = dataset_info
                 self.update_dataset_info()
                 self.import_btn.setEnabled(True)
                 self.update_image_list()
             else:
-                format_guide = self.get_format_guide(format_type)
+                format_guide = DatasetValidator.get_format_guide(format_type)
                 error_message = (
                     f"验证失败: {error_msg}\n\n"
                     f"正确的{format_type}数据集格式应为:\n{format_guide}"
@@ -240,211 +242,6 @@ class DatasetImportDialog(QDialog):
             self.import_btn.setEnabled(False)
             self.image_list.clear()
             self.preview_widget.setText("验证失败")
-
-    def get_format_guide(self, format_type):
-        """获取不同格式数据集的目录结构说明"""
-        if format_type == "COCO":
-            return (
-                "dataset_root/\n"
-                "├── images/\n"
-                "│   ├── train2017/\n"
-                "│   ├── val2017/\n"
-                "│   └── test2017/\n"
-                "└── annotations/\n"
-                "    ├── instances_train2017.json\n"
-                "    ├── instances_val2017.json\n"
-                "    └── instances_test2017.json"
-            )
-        elif format_type == "VOC":
-            return (
-                "dataset_root/\n"
-                "├── Annotations/\n"
-                "│   ├── 000001.xml\n"
-                "│   └── ...\n"
-                "├── JPEGImages/\n"
-                "│   ├── 000001.jpg\n"
-                "│   └── ...\n"
-                "├── ImageSets/\n"
-                "│   └── Main/\n"
-                "│       ├── train.txt\n"
-                "│       ├── val.txt\n"
-                "│       └── test.txt\n"
-                "└── labels/\n"
-                "    ├── 000001.txt\n"
-                "    └── ..."
-            )
-        elif format_type == "YOLO":
-            return (
-                "dataset_root/\n"
-                "├── images/\n"
-                "│   ├── train/\n"
-                "│   ├── val/\n"
-                "│   └── test/\n"
-                "├── labels/\n"
-                "│   ├── train/\n"
-                "│   ├── val/\n"
-                "│   └── test/\n"
-                "└── data.yaml"
-            )
-        return ""
-
-    def validate_coco_dataset(self, path):
-        """验证COCO格式数据集"""
-        try:
-            # 检查annotations目录
-            ann_path = os.path.join(path, 'annotations')
-            if not os.path.exists(ann_path):
-                return False, "未找到annotations目录"
-                
-            # 检查images目录
-            img_path = os.path.join(path, 'images')
-            if not os.path.exists(img_path):
-                return False, "未找到images目录"
-                
-            # 读取并解析annotations文件
-            json_files = [f for f in os.listdir(ann_path) if f.endswith('.json')]
-            if not json_files:
-                return False, "annotations目录中未找到json文件"
-                
-            # 读取第一个json文件获取数据集信息
-            with open(os.path.join(ann_path, json_files[0])) as f:
-                data = json.load(f)
-                self.dataset_info = {
-                    'format': 'COCO',
-                    'images': len(data.get('images', [])),
-                    'categories': len(data.get('categories', [])),
-                    'annotations': len(data.get('annotations', [])),
-                    'path': path
-                }
-            return True, ""
-            
-        except Exception as e:
-            return False, f"解析COCO数据集时发生错误: {str(e)}"
-
-    def validate_voc_dataset(self, path):
-        """验证VOC格式数据集"""
-        try:
-            # 检查必要的目录
-            annotations_path = os.path.join(path, 'Annotations')
-            images_path = os.path.join(path, 'JPEGImages')
-            
-            if not os.path.exists(annotations_path):
-                return False, "未找到Annotations目录"
-            if not os.path.exists(images_path):
-                return False, "未找到JPEGImages目录"
-            
-            # 统计数据集信息
-            xml_files = [f for f in os.listdir(annotations_path) if f.endswith('.xml')]
-            if not xml_files:
-                return False, "Annotations目录中未找到xml文件"
-                
-            # 解析第一个XML文件获取类别信息
-            categories = set()
-            for xml_file in xml_files[:100]:  # 只检查前100个文件
-                tree = ET.parse(os.path.join(annotations_path, xml_file))
-                root = tree.getroot()
-                for obj in root.findall('.//object/name'):
-                    categories.add(obj.text)
-            
-            self.dataset_info = {
-                'format': 'VOC',
-                'images': len(xml_files),
-                'categories': len(categories),
-                'annotations': sum(len(ET.parse(os.path.join(annotations_path, f)).findall('.//object')) 
-                                 for f in xml_files[:100]),  # 估算值
-                'path': path
-            }
-            return True, ""
-            
-        except Exception as e:
-            return False, f"解析VOC数据集时发生错误: {str(e)}"
-
-    def validate_yolo_dataset(self, path):
-        """验证YOLO格式数据集"""
-        try:
-            print(f"\n正在验证路径: {path}")
-            print(f"目录内容: {os.listdir(path)}")
-            
-            # 检查必要的文件
-            data_yaml = os.path.join(path, 'data.yaml')
-            images_path = os.path.join(path, 'images')
-            labels_path = os.path.join(path, 'labels')
-            
-            print(f"data.yaml 路径: {data_yaml}")
-            print(f"data.yaml 是否存在: {os.path.exists(data_yaml)}")
-            print(f"images 目录是否存在: {os.path.exists(images_path)}")
-            print(f"labels 目录是存在: {os.path.exists(labels_path)}")
-            
-            if not os.path.exists(data_yaml):
-                return False, f"未找到data.yaml文件，当前检路径: {data_yaml}"
-                
-            if not os.path.exists(images_path):
-                return False, f"未找到images目录，当前检查路径: {images_path}"
-            
-            if not os.path.exists(labels_path):
-                return False, f"未找到labels目录，当前检查路径: {labels_path}"
-            
-            # 递归检查所有子目录的图片和标注文件
-            image_files = []
-            label_files = []
-            
-            # 检查images目录及其子目录
-            for root, _, files in os.walk(images_path):
-                print(f"检查图片目录: {root}")
-                for file in files:
-                    if file.lower().endswith(('.jpg', '.jpeg', '.png')):
-                        image_files.append(os.path.join(root, file))
-            
-            # 检查labels目录及其子目录
-            for root, _, files in os.walk(labels_path):
-                print(f"检查标注目录: {root}")
-                for file in files:
-                    if file.lower().endswith('.txt'):
-                        label_files.append(os.path.join(root, file))
-            
-            print(f"找到图片文件数量: {len(image_files)}")
-            print(f"找到标注文��数量: {len(label_files)}")
-            
-            if not image_files:
-                return False, "未在images目录及其子目录中找到图片文件"
-                
-            if not label_files:
-                return False, "未在labels目录及其子目录中找到标注文件"
-            
-            # 读取data.yaml
-            try:
-                with open(data_yaml, 'r', encoding='utf-8') as f:
-                    yaml_content = f.read()
-                    print(f"data.yaml内容: {yaml_content}")
-                    nc_match = re.search(r'nc:\s*(\d+)', yaml_content)
-                    if nc_match:
-                        num_classes = int(nc_match.group(1))
-                        print(f"检测到类别数量: {num_classes}")
-                    else:
-                        return False, "data.yaml中未找到类别数量(nc)信息"
-                
-                # 保存yaml路径供后续使用
-                self.yaml_path = data_yaml
-                # 更新预览窗口的类别配置
-                self.preview_widget.load_yaml_config(data_yaml)
-                
-            except Exception as e:
-                return False, f"读取data.yaml出错: {str(e)}"
-            
-            self.dataset_info = {
-                'format': 'YOLO',
-                'images': len(image_files),
-                'categories': num_classes,
-                'annotations': len(label_files),
-                'path': path
-            }
-            return True, ""
-                
-        except Exception as e:
-            print(f"验证过程中出现错误: {str(e)}")
-            import traceback
-            traceback.print_exc()
-            return False, f"解析YOLO数据集时发生错误: {str(e)}"
 
     def update_dataset_info(self):
         """更新数据集信息显示"""
