@@ -224,6 +224,13 @@ class ValidWidget(QtWidgets.QWidget):
             if not dataset_path:
                 return
                 
+            # 检查是否存在test目录，如果不存在，尝试在processed目录下查找
+            test_dir = os.path.join(dataset_path, 'test')
+            if not os.path.exists(test_dir):
+                test_dir = os.path.join(dataset_path, 'processed', 'test')
+                if os.path.exists(test_dir):
+                    dataset_path = os.path.join(dataset_path, 'processed')
+            
             # 使用DatasetValidator验证数据集
             valid, error_msg, dataset_info = DatasetValidator.validate_yolo_dataset(dataset_path)
             
@@ -232,7 +239,9 @@ class ValidWidget(QtWidgets.QWidget):
                 format_guide = DatasetValidator.get_format_guide('YOLO')
                 error_message = (
                     f"验证失败: {error_msg}\n\n"
-                    f"正确的YOLO数据集格式应为:\n{format_guide}"
+                    f"正确的YOLO数据集格式应为:\n{format_guide}\n\n"
+                    f"当前目录结构:\n"
+                    f"{os.listdir(dataset_path)}"
                 )
                 
                 QtWidgets.QMessageBox.warning(

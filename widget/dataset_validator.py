@@ -142,49 +142,100 @@ class DatasetValidator:
             print(f"\n正在验证路径: {path}")
             print(f"目录内容: {os.listdir(path)}")
             
-            # 检查必要的文件
-            data_yaml = os.path.join(path, 'data.yaml')
+            # 检查标准YOLO格式
+            standard_valid = False
             images_path = os.path.join(path, 'images')
             labels_path = os.path.join(path, 'labels')
             
-            if not os.path.exists(data_yaml):
-                return False, f"未找到data.yaml文件", None
-                
-            if not os.path.exists(images_path):
-                return False, f"未找到images目录", None
+            if os.path.exists(images_path) and os.path.exists(labels_path):
+                splits = ['train', 'val', 'test']
+                standard_valid = all(
+                    os.path.exists(os.path.join(images_path, split)) and
+                    os.path.exists(os.path.join(labels_path, split))
+                    for split in splits
+                )
             
-            if not os.path.exists(labels_path):
-                return False, f"未找到labels目录", None
+            # 检查直接分割格式
+            split_valid = False
+            splits = ['train', 'val', 'test']
+            split_valid = all(
+                os.path.exists(os.path.join(path, split, 'images')) and
+                os.path.exists(os.path.join(path, split, 'labels'))
+                for split in splits
+            )
+            
+            # 如果两种格式都不满足，返回错误
+            if not (standard_valid or split_valid):
+                return False, (
+                    "数据集格式无效。需要满足以下格式之一：\n\n"
+                    "1. 标准YOLO格式：\n"
+                    "   dataset/\n"
+                    "   ├── images/\n"
+                    "   │   ├── train/\n"
+                    "   │   ├── val/\n"
+                    "   │   └── test/\n"
+                    "   ├── labels/\n"
+                    "   │   ├── train/\n"
+                    "   │   ├── val/\n"
+                    "   │   └── test/\n"
+                    "   └── data.yaml\n\n"
+                    "2. 直接分割格式：\n"
+                    "   dataset/\n"
+                    "   ├── train/\n"
+                    "   │   ├── images/\n"
+                    "   │   └── labels/\n"
+                    "   ├── val/\n"
+                    "   │   ├── images/\n"
+                    "   │   └── labels/\n"
+                    "   └── test/\n"
+                    "       ├── images/\n"
+                    "       └── labels/"
+                ), None
             
             # 统计数据集信息
             image_files = []
-            for root, _, files in os.walk(images_path):
-                for file in files:
-                    if file.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp')):
-                        image_files.append(os.path.join(root, file))
-            
-            if not image_files:
-                return False, f"在目录 {images_path} 中未找到任何图片文件", None
-            
-            # 获取标签文件
             label_files = []
-            for root, _, files in os.walk(labels_path):
-                for file in files:
-                    if file.endswith('.txt'):
-                        label_files.append(os.path.join(root, file))
+            
+            if split_valid:
+                # 使用直接分割格式统计
+                for split in splits:
+                    split_images = os.path.join(path, split, 'images')
+                    split_labels = os.path.join(path, split, 'labels')
+                    
+                    for root, _, files in os.walk(split_images):
+                        for file in files:
+                            if file.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp')):
+                                image_files.append(os.path.join(root, file))
+                    
+                    for root, _, files in os.walk(split_labels):
+                        for file in files:
+                            if file.endswith('.txt'):
+                                label_files.append(os.path.join(root, file))
+            else:
+                # 使用标准YOLO格式统计
+                for split in splits:
+                    split_images = os.path.join(images_path, split)
+                    split_labels = os.path.join(labels_path, split)
+                    
+                    for root, _, files in os.walk(split_images):
+                        for file in files:
+                            if file.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp')):
+                                image_files.append(os.path.join(root, file))
+                    
+                    for root, _, files in os.walk(split_labels):
+                        for file in files:
+                            if file.endswith('.txt'):
+                                label_files.append(os.path.join(root, file))
+
+            if not image_files:
+                return False, "未找到任何图片文件", None
             
             if not label_files:
-                return False, f"在目录 {labels_path} 中未找到任何标签文件", None
+                return False, "未找到任何标签文件", None
             
-            # 读取类别信息
-            try:
-                with open(data_yaml, 'r', encoding='utf-8') as f:
-                    yaml_data = f.read()
-                    nc_match = re.search(r'nc:\s*(\d+)', yaml_data)
-                    num_classes = int(nc_match.group(1)) if nc_match else 0
-            except Exception as e:
-                print(f"Warning: Error reading data.yaml: {str(e)}")
-                num_classes = 0
+            # 获取类别数量
+            labels_dir = os.path.join(path, 'train', 'labels') if split_valid else os.path.join(labels_path, 'train')
+            num_classes = DatasetValidator.get_category_count(labels_dir)
             
             dataset_info = {
                 'format': 'YOLO',
