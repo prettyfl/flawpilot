@@ -140,48 +140,61 @@ class DatasetValidator:
         """验证YOLO格式数据集"""
         try:
             print(f"\n正在验证路径: {path}")
-            print(f"目录内容: {os.listdir(path)}")
             
-            # 检查标准YOLO格式
-            standard_valid = False
-            images_path = os.path.join(path, 'images')
-            labels_path = os.path.join(path, 'labels')
-            
-            if os.path.exists(images_path) and os.path.exists(labels_path):
+            def find_valid_structure(root_path):
+                """递归查找有效的数据集结构"""
+                # 检查当前目录是否符合标准YOLO格式
+                images_path = os.path.join(root_path, 'images')
+                labels_path = os.path.join(root_path, 'labels')
+                
+                if os.path.exists(images_path) and os.path.exists(labels_path):
+                    splits = ['train', 'val', 'test']
+                    valid_splits = [
+                        split for split in splits 
+                        if os.path.exists(os.path.join(images_path, split)) and 
+                           os.path.exists(os.path.join(labels_path, split))
+                    ]
+                    if valid_splits:
+                        return 'standard', root_path, valid_splits
+                
+                # 检查当前目录是否符合直接分割格式
                 splits = ['train', 'val', 'test']
-                standard_valid = all(
-                    os.path.exists(os.path.join(images_path, split)) and
-                    os.path.exists(os.path.join(labels_path, split))
-                    for split in splits
-                )
+                valid_splits = [
+                    split for split in splits 
+                    if os.path.exists(os.path.join(root_path, split, 'images')) and 
+                       os.path.exists(os.path.join(root_path, split, 'labels'))
+                ]
+                if valid_splits:
+                    return 'split', root_path, valid_splits
+                
+                # 递归检查子目录
+                for item in os.listdir(root_path):
+                    item_path = os.path.join(root_path, item)
+                    if os.path.isdir(item_path):
+                        result = find_valid_structure(item_path)
+                        if result:
+                            return result
+                
+                return None
             
-            # 检查直接分割格式
-            split_valid = False
-            splits = ['train', 'val', 'test']
-            split_valid = all(
-                os.path.exists(os.path.join(path, split, 'images')) and
-                os.path.exists(os.path.join(path, split, 'labels'))
-                for split in splits
-            )
-            
-            # 如果两种格式都不满足，返回错误
-            if not (standard_valid or split_valid):
+            # 查找有效的数据集结构
+            result = find_valid_structure(path)
+            if not result:
                 return False, (
-                    "数据集格式无效。需要满足以下格式之一：\n\n"
+                    "在所选目录及其子目录中未找到有效的数据集结构。需要满足以下格式之一：\n\n"
                     "1. 标准YOLO格式：\n"
                     "   dataset/\n"
                     "   ├── images/\n"
-                    "   │   ├── train/\n"
+                    "   │   ├── train/ (至少需要train、val、test其中之一)\n"
                     "   │   ├── val/\n"
                     "   │   └── test/\n"
-                    "   ├── labels/\n"
-                    "   │   ├── train/\n"
-                    "   │   ├── val/\n"
-                    "   │   └── test/\n"
-                    "   └── data.yaml\n\n"
+                    "   └── labels/\n"
+                    "       ├── train/\n"
+                    "       ├── val/\n"
+                    "       └── test/\n\n"
                     "2. 直接分割格式：\n"
                     "   dataset/\n"
-                    "   ├── train/\n"
+                    "   ├── train/ (至少需要train、val、test其中之一)\n"
                     "   │   ├── images/\n"
                     "   │   └── labels/\n"
                     "   ├── val/\n"
@@ -189,43 +202,59 @@ class DatasetValidator:
                     "   │   └── labels/\n"
                     "   └── test/\n"
                     "       ├── images/\n"
-                    "       └── labels/"
+                    "       └── labels/\n\n"
+                    "注意：数据集可以位于所选目录的任意子目录中。"
                 ), None
+            
+            format_type, dataset_path, valid_splits = result
+            print(f"找到有效数据集结构: {format_type} 在路径: {dataset_path}")
+            print(f"有效的分割: {valid_splits}")
             
             # 统计数据集信息
             image_files = []
             label_files = []
             
-            if split_valid:
+            if format_type == 'split':
                 # 使用直接分割格式统计
-                for split in splits:
-                    split_images = os.path.join(path, split, 'images')
-                    split_labels = os.path.join(path, split, 'labels')
+                for split in valid_splits:
+                    split_images = os.path.join(dataset_path, split, 'images')
+                    split_labels = os.path.join(dataset_path, split, 'labels')
                     
-                    for root, _, files in os.walk(split_images):
-                        for file in files:
-                            if file.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp')):
-                                image_files.append(os.path.join(root, file))
+                    image_files.extend([
+                        os.path.join(root, f) 
+                        for root, _, files in os.walk(split_images)
+                        for f in files
+                        if f.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp'))
+                    ])
                     
-                    for root, _, files in os.walk(split_labels):
-                        for file in files:
-                            if file.endswith('.txt'):
-                                label_files.append(os.path.join(root, file))
+                    label_files.extend([
+                        os.path.join(root, f)
+                        for root, _, files in os.walk(split_labels)
+                        for f in files
+                        if f.endswith('.txt')
+                    ])
             else:
                 # 使用标准YOLO格式统计
-                for split in splits:
+                images_path = os.path.join(dataset_path, 'images')
+                labels_path = os.path.join(dataset_path, 'labels')
+                
+                for split in valid_splits:
                     split_images = os.path.join(images_path, split)
                     split_labels = os.path.join(labels_path, split)
                     
-                    for root, _, files in os.walk(split_images):
-                        for file in files:
-                            if file.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp')):
-                                image_files.append(os.path.join(root, file))
+                    image_files.extend([
+                        os.path.join(root, f)
+                        for root, _, files in os.walk(split_images)
+                        for f in files
+                        if f.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp'))
+                    ])
                     
-                    for root, _, files in os.walk(split_labels):
-                        for file in files:
-                            if file.endswith('.txt'):
-                                label_files.append(os.path.join(root, file))
+                    label_files.extend([
+                        os.path.join(root, f)
+                        for root, _, files in os.walk(split_labels)
+                        for f in files
+                        if f.endswith('.txt')
+                    ])
 
             if not image_files:
                 return False, "未找到任何图片文件", None
@@ -234,7 +263,9 @@ class DatasetValidator:
                 return False, "未找到任何标签文件", None
             
             # 获取类别数量
-            labels_dir = os.path.join(path, 'train', 'labels') if split_valid else os.path.join(labels_path, 'train')
+            labels_dir = (os.path.join(dataset_path, valid_splits[0], 'labels') 
+                         if format_type == 'split' 
+                         else os.path.join(dataset_path, 'labels', valid_splits[0]))
             num_classes = DatasetValidator.get_category_count(labels_dir)
             
             dataset_info = {
@@ -242,7 +273,7 @@ class DatasetValidator:
                 'images': len(image_files),
                 'categories': num_classes,
                 'annotations': len(label_files),
-                'path': path,
+                'path': dataset_path,
                 'split': {
                     'train': 0.7,
                     'val': 0.2,
