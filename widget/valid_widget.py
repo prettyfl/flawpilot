@@ -199,7 +199,6 @@ class ValidWidget(QtWidgets.QWidget):
 
     def select_dataset(self):
         """选择数据集"""
-        # 如果已经有数据集信息，直接显示提示
         if self.dataset_info:
             reply = QtWidgets.QMessageBox.question(
                 self,
@@ -211,9 +210,7 @@ class ValidWidget(QtWidgets.QWidget):
             if reply == QtWidgets.QMessageBox.No:
                 return
 
-        # 如果要重新选择，则打开导入对话框
         try:
-        # 选择数据集目录
             dataset_path = QtWidgets.QFileDialog.getExistingDirectory(
                 self,
                 "选择数据集目录",
@@ -223,25 +220,15 @@ class ValidWidget(QtWidgets.QWidget):
             
             if not dataset_path:
                 return
-                
-            # 检查是否存在test目录，如果不存在，尝试在processed目录下查找
-            test_dir = os.path.join(dataset_path, 'test')
-            if not os.path.exists(test_dir):
-                test_dir = os.path.join(dataset_path, 'processed', 'test')
-                if os.path.exists(test_dir):
-                    dataset_path = os.path.join(dataset_path, 'processed')
             
             # 使用DatasetValidator验证数据集
             valid, error_msg, dataset_info = DatasetValidator.validate_yolo_dataset(dataset_path)
             
             if not valid:
-                # 获取正确的目录结构说明
                 format_guide = DatasetValidator.get_format_guide('YOLO')
                 error_message = (
                     f"验证失败: {error_msg}\n\n"
-                    f"正确的YOLO数据集格式应为:\n{format_guide}\n\n"
-                    f"当前目录结构:\n"
-                    f"{os.listdir(dataset_path)}"
+                    f"正确的YOLO数据集格式应为:\n{format_guide}"
                 )
                 
                 QtWidgets.QMessageBox.warning(
@@ -250,13 +237,26 @@ class ValidWidget(QtWidgets.QWidget):
                     error_message
                 )
                 return
-                
-            # 确保dataset_info包含所有必需的键
+            
+            # 更新数据集信息
+            test_images_path = os.path.join(dataset_path, 'test', 'images')  # 直接使用选择的路径
+            if not os.path.exists(test_images_path):
+                test_images_path = os.path.join(dataset_path, 'images', 'test')  # 尝试标准YOLO格式路径
+            
+            if not os.path.exists(test_images_path):
+                QtWidgets.QMessageBox.warning(
+                    self,
+                    "警告",
+                    "未找到测试集图片目录"
+                )
+                return
+            
             self.dataset_info = {
-                'processed_path': dataset_path,  # 使用选择的路径作为processed_path
-                'test_count': dataset_info.get('test_count', 0),
+                'processed_path': dataset_path,  # 使用用户选择的原始路径
+                'test_count': len([f for f in os.listdir(test_images_path)
+                                 if f.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp'))]),
                 'stats': {
-                    'categories': dataset_info.get('num_classes', 0)
+                    'categories': dataset_info['categories']
                 }
             }
             
@@ -302,9 +302,16 @@ class ValidWidget(QtWidgets.QWidget):
     def load_preview_list(self):
         """加载预览列表"""
         self.preview_list.clear()
-        if hasattr(self, 'dataset_info'):
+        if self.dataset_info:
+            # 尝试两种可能的路径结构
             test_dir = os.path.join(self.dataset_info['processed_path'], 'test', 'images')
+            if not os.path.exists(test_dir):
+                test_dir = os.path.join(self.dataset_info['processed_path'], 'images', 'test')
+            
+            test_dir = os.path.normpath(test_dir)  # 规范化路径
+            
             if os.path.exists(test_dir):
+                print(f"Loading images from: {test_dir}")  # 调试信息
                 for img_file in os.listdir(test_dir):
                     if img_file.lower().endswith(('.jpg', '.jpeg', '.png')):
                         self.preview_list.addItem(img_file)
@@ -313,9 +320,22 @@ class ValidWidget(QtWidgets.QWidget):
         """处理预览项选择"""
         if hasattr(self, 'dataset_info'):
             img_file = item.text()
-            img_path = os.path.join(self.dataset_info['processed_path'], 'test', 'images', img_file)
+            # 使用 os.path.join 并规范化路径
+            test_dir = os.path.join(self.dataset_info['processed_path'], 'test', 'images')
+            if not os.path.exists(test_dir):
+                test_dir = os.path.join(self.dataset_info['processed_path'], 'images', 'test')
+            
+            img_path = os.path.normpath(os.path.join(test_dir, img_file))
             label_file = os.path.splitext(img_file)[0] + '.txt'
-            label_path = os.path.join(self.dataset_info['processed_path'], 'test', 'labels', label_file)
+            
+            # 同样处理标签路径
+            labels_dir = os.path.join(os.path.dirname(test_dir).replace('images', 'labels'), 
+                                    os.path.basename(test_dir))
+            label_path = os.path.normpath(os.path.join(labels_dir, label_file))
+            
+            print(f"Loading image from: {img_path}")  # 调试信息
+            print(f"Loading label from: {label_path}")  # 调试信息
+            
             self.preview_widget.set_image(img_path, label_path)
 
     def start_validation(self):
