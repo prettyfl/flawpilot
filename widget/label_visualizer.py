@@ -1,4 +1,4 @@
-from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel
+from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel, QSlider
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QImage, QPainter, QPen, QColor, QPixmap
 import cv2
@@ -195,5 +195,15 @@ class LabelVisualizerWidget(QWidget):
         if hasattr(self, 'scene'):
             self.scene.clear()
         # 如果有其他需要清理的内容，在这里添加
+    
+    def on_zoom_changed(self, value):
+        if hasattr(self, 'current_image'):
+            scale = value / 100.0
+            scaled_image = self.current_image.scaled(
+                self.current_image.width() * scale,
+                self.current_image.height() * scale,
+                Qt.KeepAspectRatio
+            )
+            self.image_label.setPixmap(scaled_image)
     
    

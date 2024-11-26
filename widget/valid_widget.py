@@ -167,10 +167,28 @@ class ValidWidget(QtWidgets.QWidget):
         self.preview_list = QtWidgets.QListWidget()
         self.preview_splitter.addWidget(self.preview_list)
         
-        # 预览显示
-        self.preview_widget = LabelVisualizerWidget()
-        self.preview_splitter.addWidget(self.preview_widget)
+        # 对比显示区域
+        self.compare_widget = QtWidgets.QWidget()
+        compare_layout = QtWidgets.QHBoxLayout(self.compare_widget)
         
+        # 原始标注显示
+        self.ground_truth_group = QtWidgets.QGroupBox("原始标注")
+        ground_truth_layout = QtWidgets.QVBoxLayout()
+        self.ground_truth_widget = LabelVisualizerWidget()
+        ground_truth_layout.addWidget(self.ground_truth_widget)
+        self.ground_truth_group.setLayout(ground_truth_layout)
+        
+        # 预测结果显示
+        self.prediction_group = QtWidgets.QGroupBox("预测结果")
+        prediction_layout = QtWidgets.QVBoxLayout()
+        self.prediction_widget = LabelVisualizerWidget()
+        prediction_layout.addWidget(self.prediction_widget)
+        self.prediction_group.setLayout(prediction_layout)
+        
+        compare_layout.addWidget(self.ground_truth_group)
+        compare_layout.addWidget(self.prediction_group)
+        
+        self.preview_splitter.addWidget(self.compare_widget)
         right_layout.addWidget(self.preview_splitter)
 
         # 添加左右面板到主分割器
@@ -352,10 +370,16 @@ class ValidWidget(QtWidgets.QWidget):
                                     os.path.basename(split_dir))
             label_path = os.path.normpath(os.path.join(labels_dir, label_file))
             
-            print(f"Loading image from: {img_path}")
-            print(f"Loading label from: {label_path}")
+            # 显示原始标注
+            self.ground_truth_widget.set_image(img_path, label_path)
             
-            self.preview_widget.set_image(img_path, label_path)
+            # 如果有预测结果，显示预测结果
+            if hasattr(self, 'prediction_results') and img_file in self.prediction_results:
+                pred_label_path = self.prediction_results[img_file]
+                self.prediction_widget.set_image(img_path, pred_label_path)
+            else:
+                # 如果没有预测结果，显示原图
+                self.prediction_widget.set_image(img_path)
 
     def start_validation(self):
         """开始验证"""
@@ -367,14 +391,84 @@ class ValidWidget(QtWidgets.QWidget):
             QtWidgets.QMessageBox.warning(self, "警告", "请先选择模型权重文件")
             return
 
-        # 更新UI状态
-        self.start_valid_btn.setEnabled(False)
-        self.stop_valid_btn.setEnabled(True)
-        self.progress_bar.setValue(0)
+        try:
+            # 更新UI状态
+            self.start_valid_btn.setEnabled(False)
+            self.stop_valid_btn.setEnabled(True)
+            self.progress_bar.setValue(0)
 
-        # TODO: 实现验证逻辑
-        # 这里需要调用实际的验证代码
-        pass
+            # 获取当前设置
+            model_type = self.model_type_combo.currentText()
+            weights_path = self.weights_path_label.text().replace("模型权重：", "")
+            conf_thresh = float(self.conf_value_label.text())
+            iou_thresh = float(self.iou_value_label.text())
+            current_split = self.split_combo.currentText()
+
+            # 创建临时目录存储预测结果
+            temp_pred_dir = os.path.join(self.dataset_info['processed_path'], 'temp_predictions')
+            os.makedirs(temp_pred_dir, exist_ok=True)
+
+            # 初始化预测结果字典
+            self.prediction_results = {}
+
+            # 获取图片列表
+            split_dir = os.path.join(self.dataset_info['processed_path'], current_split, 'images')
+            if not os.path.exists(split_dir):
+                split_dir = os.path.join(self.dataset_info['processed_path'], 'images', current_split)
+            
+            image_files = [f for f in os.listdir(split_dir) 
+                          if f.lower().endswith(('.jpg', '.jpeg', '.png'))]
+            total_images = len(image_files)
+
+            # TODO: 根据模型类型初始化对应的模型
+            if model_type == "YOLOv8":
+                from ultralytics import YOLO
+                model = YOLO(weights_path)
+            else:
+                raise NotImplementedError(f"暂不支持的模型类型: {model_type}")
+
+            # 处理每张图片
+            for i, img_file in enumerate(image_files):
+                img_path = os.path.normpath(os.path.join(split_dir, img_file))
+                
+                # 运行预测
+                results = model(img_path, conf=conf_thresh, iou=iou_thresh)
+                
+                # 保存预测结果为YOLO格式
+                pred_label_path = os.path.join(temp_pred_dir, 
+                                             os.path.splitext(img_file)[0] + '_pred.txt')
+                
+                # 将预测结果转换为YOLO格式并保存
+                with open(pred_label_path, 'w') as f:
+                    for r in results[0].boxes.data:
+                        cls, x, y, w, h, conf = r
+                        f.write(f"{int(cls)} {x} {y} {w} {h}\n")
+                
+                # 记录预测结果路径
+                self.prediction_results[img_file] = pred_label_path
+                
+                # 更新进度
+                progress = int((i + 1) / total_images * 100)
+                self.progress_bar.setValue(progress)
+
+            # 更新UI状态
+            self.start_valid_btn.setEnabled(True)
+            self.stop_valid_btn.setEnabled(False)
+            self.progress_bar.setValue(100)
+
+            # 如果当前有选中的图片，更新显示
+            current_item = self.preview_list.currentItem()
+            if current_item:
+                self.on_preview_item_selected(current_item)
+
+        except Exception as e:
+            QtWidgets.QMessageBox.critical(
+                self,
+                "错误",
+                f"验证过程中发生错误：{str(e)}"
+            )
+            self.start_valid_btn.setEnabled(True)
+            self.stop_valid_btn.setEnabled(False)
 
     def stop_validation(self):
         """停止验证"""
