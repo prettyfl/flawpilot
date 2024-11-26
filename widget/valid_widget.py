@@ -48,8 +48,19 @@ class ValidWidget(QtWidgets.QWidget):
         dataset_layout.addLayout(path_layout)
         
         # 数据集统计信息
-        self.dataset_info_label = QtWidgets.QLabel("数据集信息：\n- 测试集：0张图片\n- 类别数：0")
+        self.dataset_info_label = QtWidgets.QLabel(
+            "数据集信息：\n- 验证集：0张图片\n- 测试集：0张图片\n- 类别数：0"
+        )
         dataset_layout.addWidget(self.dataset_info_label)
+        
+        # 添加数据集分割选择
+        split_layout = QtWidgets.QHBoxLayout()
+        self.split_label = QtWidgets.QLabel("数据集分割:")
+        self.split_combo = QtWidgets.QComboBox()
+        self.split_combo.addItems(["test", "val"])
+        split_layout.addWidget(self.split_label)
+        split_layout.addWidget(self.split_combo)
+        dataset_layout.addLayout(split_layout)
         
         self.dataset_group.setLayout(dataset_layout)
         left_layout.addWidget(self.dataset_group)
@@ -190,6 +201,9 @@ class ValidWidget(QtWidgets.QWidget):
         
         # 预览列表选择
         self.preview_list.itemClicked.connect(self.on_preview_item_selected)
+        
+        # 添加分割选择变化的信号连接
+        self.split_combo.currentTextChanged.connect(self.on_split_changed)
 
     def set_dataset(self, dataset_info):
         """设置数据集信息"""
@@ -239,22 +253,20 @@ class ValidWidget(QtWidgets.QWidget):
                 return
             
             # 更新数据集信息
-            test_images_path = os.path.join(dataset_path, 'test', 'images')  # 直接使用选择的路径
-            if not os.path.exists(test_images_path):
-                test_images_path = os.path.join(dataset_path, 'images', 'test')  # 尝试标准YOLO格式路径
+            val_images_path = os.path.join(dataset_path, 'val', 'images')
+            test_images_path = os.path.join(dataset_path, 'test', 'images')
             
+            if not os.path.exists(val_images_path):
+                val_images_path = os.path.join(dataset_path, 'images', 'val')
             if not os.path.exists(test_images_path):
-                QtWidgets.QMessageBox.warning(
-                    self,
-                    "警告",
-                    "未找到测试集图片目录"
-                )
-                return
+                test_images_path = os.path.join(dataset_path, 'images', 'test')
             
             self.dataset_info = {
-                'processed_path': dataset_path,  # 使用用户选择的原始路径
+                'processed_path': dataset_path,
+                'val_count': len([f for f in os.listdir(val_images_path)
+                                if f.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp'))]) if os.path.exists(val_images_path) else 0,
                 'test_count': len([f for f in os.listdir(test_images_path)
-                                 if f.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp'))]),
+                                 if f.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp'))]) if os.path.exists(test_images_path) else 0,
                 'stats': {
                     'categories': dataset_info['categories']
                 }
@@ -291,10 +303,11 @@ class ValidWidget(QtWidgets.QWidget):
 
     def update_dataset_info(self):
         """更新数据集信息显示"""
-        if hasattr(self, 'dataset_info'):
+        if self.dataset_info:
             self.dataset_path_label.setText(f"当前数据集：{self.dataset_info['processed_path']}")
             self.dataset_info_label.setText(
                 f"数据集信息：\n"
+                f"- 验证集：{self.dataset_info['val_count']}张图片\n"
                 f"- 测试集：{self.dataset_info['test_count']}张图片\n"
                 f"- 类别数：{self.dataset_info['stats']['categories']}"
             )
@@ -303,38 +316,44 @@ class ValidWidget(QtWidgets.QWidget):
         """加载预览列表"""
         self.preview_list.clear()
         if self.dataset_info:
-            # 尝试两种可能的路径结构
-            test_dir = os.path.join(self.dataset_info['processed_path'], 'test', 'images')
-            if not os.path.exists(test_dir):
-                test_dir = os.path.join(self.dataset_info['processed_path'], 'images', 'test')
+            current_split = self.split_combo.currentText()
+            split_dir = os.path.join(self.dataset_info['processed_path'], current_split, 'images')
+            if not os.path.exists(split_dir):
+                split_dir = os.path.join(self.dataset_info['processed_path'], 'images', current_split)
             
-            test_dir = os.path.normpath(test_dir)  # 规范化路径
+            split_dir = os.path.normpath(split_dir)
             
-            if os.path.exists(test_dir):
-                print(f"Loading images from: {test_dir}")  # 调试信息
-                for img_file in os.listdir(test_dir):
+            if os.path.exists(split_dir):
+                print(f"Loading images from: {split_dir}")
+                for img_file in os.listdir(split_dir):
                     if img_file.lower().endswith(('.jpg', '.jpeg', '.png')):
                         self.preview_list.addItem(img_file)
+
+    def on_split_changed(self, split):
+        """处理数据集分割选择变化"""
+        self.load_preview_list()
 
     def on_preview_item_selected(self, item):
         """处理预览项选择"""
         if hasattr(self, 'dataset_info'):
             img_file = item.text()
-            # 使用 os.path.join 并规范化路径
-            test_dir = os.path.join(self.dataset_info['processed_path'], 'test', 'images')
-            if not os.path.exists(test_dir):
-                test_dir = os.path.join(self.dataset_info['processed_path'], 'images', 'test')
+            current_split = self.split_combo.currentText()
             
-            img_path = os.path.normpath(os.path.join(test_dir, img_file))
+            # 构建图片路径
+            split_dir = os.path.join(self.dataset_info['processed_path'], current_split, 'images')
+            if not os.path.exists(split_dir):
+                split_dir = os.path.join(self.dataset_info['processed_path'], 'images', current_split)
+            
+            img_path = os.path.normpath(os.path.join(split_dir, img_file))
             label_file = os.path.splitext(img_file)[0] + '.txt'
             
-            # 同样处理标签路径
-            labels_dir = os.path.join(os.path.dirname(test_dir).replace('images', 'labels'), 
-                                    os.path.basename(test_dir))
+            # 构建标签路径
+            labels_dir = os.path.join(os.path.dirname(split_dir).replace('images', 'labels'), 
+                                    os.path.basename(split_dir))
             label_path = os.path.normpath(os.path.join(labels_dir, label_file))
             
-            print(f"Loading image from: {img_path}")  # 调试信息
-            print(f"Loading label from: {label_path}")  # 调试信息
+            print(f"Loading image from: {img_path}")
+            print(f"Loading label from: {label_path}")
             
             self.preview_widget.set_image(img_path, label_path)
 
