@@ -225,9 +225,55 @@ class ValidWidget(QtWidgets.QWidget):
 
     def set_dataset(self, dataset_info):
         """设置数据集信息"""
-        self.dataset_info = dataset_info
-        self.update_dataset_info()
-        self.load_preview_list()
+        try:
+            dataset_path = dataset_info['processed_path']
+            
+            # 使用DatasetValidator验证数据集
+            valid, error_msg, validated_info = DatasetValidator.validate_yolo_dataset(dataset_path)
+            
+            if not valid:
+                format_guide = DatasetValidator.get_format_guide('YOLO')
+                error_message = (
+                    f"验证失败: {error_msg}\n\n"
+                    f"正确的YOLO数据集格式应为:\n{format_guide}"
+                )
+                
+                QtWidgets.QMessageBox.warning(
+                    self,
+                    "数据集错误",
+                    error_message
+                )
+                return
+            
+            # 更新数据集信息
+            val_images_path = os.path.join(dataset_path, 'val', 'images')
+            test_images_path = os.path.join(dataset_path, 'test', 'images')
+            
+            if not os.path.exists(val_images_path):
+                val_images_path = os.path.join(dataset_path, 'images', 'val')
+            if not os.path.exists(test_images_path):
+                test_images_path = os.path.join(dataset_path, 'images', 'test')
+            
+            self.dataset_info = {
+                'processed_path': dataset_path,
+                'val_count': len([f for f in os.listdir(val_images_path)
+                                if f.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp'))]) if os.path.exists(val_images_path) else 0,
+                'test_count': len([f for f in os.listdir(test_images_path)
+                                 if f.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp'))]) if os.path.exists(test_images_path) else 0,
+                'stats': {
+                    'categories': validated_info['categories']
+                }
+            }
+            
+            self.update_dataset_info()
+            self.load_preview_list()
+            
+        except Exception as e:
+            QtWidgets.QMessageBox.critical(
+                self,
+                "错误",
+                f"加载数据集时发生错误：{str(e)}"
+            )
 
     def select_dataset(self):
         """选择数据集"""
@@ -363,11 +409,13 @@ class ValidWidget(QtWidgets.QWidget):
                 split_dir = os.path.join(self.dataset_info['processed_path'], 'images', current_split)
             
             img_path = os.path.normpath(os.path.join(split_dir, img_file))
-            label_file = os.path.splitext(img_file)[0] + '.txt'
             
-            # 构建标签路径
-            labels_dir = os.path.join(os.path.dirname(split_dir).replace('images', 'labels'), 
-                                    os.path.basename(split_dir))
+            # 构建标签路径 - 将 images 替换为 labels，并将图片扩展名改为.txt
+            label_file = os.path.splitext(img_file)[0] + '.txt'
+            labels_dir = os.path.join(self.dataset_info['processed_path'], current_split, 'labels')
+            if not os.path.exists(labels_dir):
+                labels_dir = os.path.join(self.dataset_info['processed_path'], 'labels', current_split)
+            
             label_path = os.path.normpath(os.path.join(labels_dir, label_file))
             
             # 显示原始标注
