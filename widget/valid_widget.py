@@ -15,6 +15,7 @@ sys.path.insert(0, project_root)
 from widget.label_visualizer import LabelVisualizerWidget
 from widget.dataset_import_widget import DatasetImportDialog
 from widget.dataset_validator import DatasetValidator
+from widget.model_info_widget import ModelInfoWidget
 
 class ValidWidget(QtWidgets.QWidget):
     def __init__(self):
@@ -141,20 +142,8 @@ class ValidWidget(QtWidgets.QWidget):
         left_layout.addWidget(self.control_group)
 
         # 5. 验证结果显示
-        self.results_group = QtWidgets.QGroupBox("验证结果")
-        results_layout = QtWidgets.QVBoxLayout()
-        
-        # 结果表格
-        self.results_table = QtWidgets.QTableWidget(3, 2)
-        self.results_table.setHorizontalHeaderLabels(["指标", "数值"])
-        self.results_table.setItem(0, 0, QtWidgets.QTableWidgetItem("mAP@0.5"))
-        self.results_table.setItem(1, 0, QtWidgets.QTableWidgetItem("mAP@0.5:0.95"))
-        self.results_table.setItem(2, 0, QtWidgets.QTableWidgetItem("推理速度"))
-        self.results_table.horizontalHeader().setStretchLastSection(True)
-        results_layout.addWidget(self.results_table)
-        
-        self.results_group.setLayout(results_layout)
-        left_layout.addWidget(self.results_group)
+        self.model_info_widget = ModelInfoWidget("验证结果")
+        left_layout.addWidget(self.model_info_widget)
 
         # 右侧显示面板
         self.right_panel = QtWidgets.QWidget()
@@ -410,7 +399,7 @@ class ValidWidget(QtWidgets.QWidget):
             
             img_path = os.path.normpath(os.path.join(split_dir, img_file))
             
-            # 构建标签路径 - 将 images 替换为 labels，并将图片扩展名改为.txt
+            # 构建标签路径 - 将 images 替换为 labels并将图片扩展名改为.txt
             label_file = os.path.splitext(img_file)[0] + '.txt'
             labels_dir = os.path.join(self.dataset_info['processed_path'], current_split, 'labels')
             if not os.path.exists(labels_dir):
@@ -472,9 +461,25 @@ class ValidWidget(QtWidgets.QWidget):
             if model_type == "YOLOv8":
                 from ultralytics import YOLO
                 model = YOLO(weights_path)
+                
+                # 更新模型信息
+                model_stats = {
+                    'params': model.model.stats['params'],
+                    'gradients': model.model.stats['gradients'],
+                    'flops': model.model.stats['flops']
+                }
+                self.model_info_widget.update_model_info(model_stats)
             else:
                 raise NotImplementedError(f"暂不支持的模型类型: {model_type}")
 
+            # 初始化性能统计
+            total_stats = {
+                'preprocess': 0,
+                'inference': 0,
+                'loss': 0,
+                'postprocess': 0
+            }
+            
             # 处理每张图片
             for i, img_file in enumerate(image_files):
                 img_path = os.path.normpath(os.path.join(split_dir, img_file))
@@ -498,6 +503,46 @@ class ValidWidget(QtWidgets.QWidget):
                 # 更新进度
                 progress = int((i + 1) / total_images * 100)
                 self.progress_bar.setValue(progress)
+
+                # 计算并更新平均性能指标
+                if total_images > 0:
+                    avg_stats = {
+                        key: value / total_images 
+                        for key, value in total_stats.items()
+                    }
+                    self.model_info_widget.update_performance_info(avg_stats)
+
+            # 更新评估指标（示例数据，实际应从模型评估结果获取）
+            metrics = {
+                'mAP50': 0.85,
+                'mAP50-95': 0.65,
+                'inference_time': avg_stats['inference']
+            }
+            self.model_info_widget.update_metrics(metrics)
+
+            # 更新类别详细指标（示例数据，实际应从模型评估结果获取）
+            class_metrics = [
+                {
+                    'name': 'all',
+                    'images': 360,
+                    'instances': 808,
+                    'precision': 0.705,
+                    'recall': 0.708,
+                    'map50': 0.773,
+                    'map50_95': 0.437
+                },
+                {
+                    'name': 'crazing',
+                    'images': 76,
+                    'instances': 169,
+                    'precision': 0.572,
+                    'recall': 0.331,
+                    'map50': 0.49,
+                    'map50_95': 0.206
+                },
+                # ... 其他类别的数据 ...
+            ]
+            self.model_info_widget.update_class_metrics(class_metrics)
 
             # 更新UI状态
             self.start_valid_btn.setEnabled(True)

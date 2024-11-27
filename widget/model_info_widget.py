@@ -1,0 +1,136 @@
+from PyQt5 import QtWidgets
+from PyQt5.QtCore import Qt
+
+class ModelInfoWidget(QtWidgets.QGroupBox):
+    def __init__(self, title="模型信息与性能", parent=None):
+        super().__init__(title, parent)
+        self.setupUi()
+        self.reset_info()
+
+    def setupUi(self):
+        """初始化UI"""
+        layout = QtWidgets.QVBoxLayout(self)
+
+        # 模型基本信息
+        self.model_info_label = QtWidgets.QLabel()
+        self.model_info_label.setWordWrap(True)
+        layout.addWidget(self.model_info_label)
+
+        # 性能信息
+        self.performance_info_label = QtWidgets.QLabel()
+        self.performance_info_label.setWordWrap(True)
+        layout.addWidget(self.performance_info_label)
+
+        # 总体评估指标表格
+        self.metrics_table = QtWidgets.QTableWidget(3, 2)
+        self.metrics_table.setHorizontalHeaderLabels(["指标", "数值"])
+        self.metrics_table.setItem(0, 0, QtWidgets.QTableWidgetItem("mAP@0.5"))
+        self.metrics_table.setItem(1, 0, QtWidgets.QTableWidgetItem("mAP@0.5:0.95"))
+        self.metrics_table.setItem(2, 0, QtWidgets.QTableWidgetItem("推理速度"))
+        self.metrics_table.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(self.metrics_table)
+
+        # 类别详细指标表格
+        self.class_metrics_table = QtWidgets.QTableWidget()
+        self.class_metrics_table.setColumnCount(7)
+        self.class_metrics_table.setHorizontalHeaderLabels([
+            "类别", "图片数", "实例数", "Box(P)", "R", "mAP50", "mAP50-95"
+        ])
+        # 设置表格列宽
+        header = self.class_metrics_table.horizontalHeader()
+        for i in range(7):
+            header.setSectionResizeMode(i, QtWidgets.QHeaderView.ResizeToContents)
+        layout.addWidget(self.class_metrics_table)
+
+        self.setLayout(layout)
+
+    def reset_info(self):
+        """重置所有显示信息"""
+        self.model_info_label.setText("模型信息：未加载")
+        self.performance_info_label.setText("推理性能：未测试")
+        for row in range(self.metrics_table.rowCount()):
+            self.metrics_table.setItem(row, 1, QtWidgets.QTableWidgetItem(""))
+        self.class_metrics_table.setRowCount(0)
+
+    def update_model_info(self, model_stats):
+        """更新模型基本信息
+        Args:
+            model_stats (dict): 包含模型统计信息的字典
+                              {'params': int, 'gradients': int, 'flops': float}
+        """
+        model_info = (
+            f"模型信息：\n"
+            f"参数量：{model_stats['params']:,} parameters\n"
+            f"梯度：{model_stats['gradients']:,} gradients\n"
+            f"计算量：{model_stats['flops']:.1f} GFLOPs"
+        )
+        self.model_info_label.setText(model_info)
+
+    def update_performance_info(self, performance_stats):
+        """更新性能信息
+        Args:
+            performance_stats (dict): 包含性能统计信息的字典
+                                    {'preprocess': float, 'inference': float,
+                                     'loss': float, 'postprocess': float}
+        """
+        performance_info = (
+            f"推理性能（每张图片平均）：\n"
+            f"预处理：{performance_stats['preprocess']:.1f}ms\n"
+            f"推理：{performance_stats['inference']:.1f}ms\n"
+            f"损失计算：{performance_stats['loss']:.1f}ms\n"
+            f"后处理：{performance_stats['postprocess']:.1f}ms"
+        )
+        self.performance_info_label.setText(performance_info)
+
+    def update_metrics(self, metrics):
+        """更新评估指标
+        Args:
+            metrics (dict): 包含评估指标的字典
+                          {'mAP50': float, 'mAP50-95': float, 'inference_time': float}
+        """
+        self.metrics_table.setItem(0, 1, QtWidgets.QTableWidgetItem(f"{metrics['mAP50']:.3f}"))
+        self.metrics_table.setItem(1, 1, QtWidgets.QTableWidgetItem(f"{metrics['mAP50-95']:.3f}"))
+        self.metrics_table.setItem(2, 1, QtWidgets.QTableWidgetItem(f"{metrics['inference_time']:.1f}ms"))
+
+    def update_class_metrics(self, class_metrics):
+        """更新每个类别的详细指标
+        Args:
+            class_metrics (list): 包含每个类别指标的列表
+                                [
+                                    {
+                                        'name': str,          # 类别名称
+                                        'images': int,        # 图片数量
+                                        'instances': int,     # 实例数量
+                                        'precision': float,   # Box(P)
+                                        'recall': float,      # R
+                                        'map50': float,       # mAP50
+                                        'map50_95': float    # mAP50-95
+                                    },
+                                    ...
+                                ]
+        """
+        self.class_metrics_table.setRowCount(len(class_metrics))
+        
+        for row, metrics in enumerate(class_metrics):
+            # 设置类别名称
+            self.class_metrics_table.setItem(
+                row, 0, QtWidgets.QTableWidgetItem(metrics['name']))
+            # 设置图片数
+            self.class_metrics_table.setItem(
+                row, 1, QtWidgets.QTableWidgetItem(str(metrics['images'])))
+            # 设置实例数
+            self.class_metrics_table.setItem(
+                row, 2, QtWidgets.QTableWidgetItem(str(metrics['instances'])))
+            # 设置Box(P)
+            self.class_metrics_table.setItem(
+                row, 3, QtWidgets.QTableWidgetItem(f"{metrics['precision']:.3f}"))
+            # 设置R
+            self.class_metrics_table.setItem(
+                row, 4, QtWidgets.QTableWidgetItem(f"{metrics['recall']:.3f}"))
+            # 设置mAP50
+            self.class_metrics_table.setItem(
+                row, 5, QtWidgets.QTableWidgetItem(f"{metrics['map50']:.3f}"))
+            # 设置mAP50-95
+            self.class_metrics_table.setItem(
+                row, 6, QtWidgets.QTableWidgetItem(f"{metrics['map50_95']:.3f}"))
+  
