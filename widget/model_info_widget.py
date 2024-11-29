@@ -53,18 +53,22 @@ class ModelInfoWidget(QtWidgets.QGroupBox):
         self.class_metrics_table.setRowCount(0)
 
     def update_model_info(self, model_stats):
-        """更新模型基本信息
-        Args:
-            model_stats (dict): 包含模型统计信息的字典
-                              {'params': int, 'gradients': int, 'flops': float}
-        """
-        model_info = (
-            f"模型信息：\n"
-            f"参数量：{model_stats['params']:,} parameters\n"
-            f"梯度：{model_stats['gradients']:,} gradients\n"
-            f"计算量：{model_stats['flops']:.1f} GFLOPs"
-        )
-        self.model_info_label.setText(model_info)
+        """更新模型信息显示"""
+        try:
+            self.model_info_label.setText(
+                f"模型类型：{model_stats.get('model_type', 'YOLOv8')}\n"
+                f"输入尺寸：{model_stats.get('size', '640x640')}\n"
+                f"参数量：{model_stats.get('params', 0):,} parameters\n"
+                f"计算量：{model_stats.get('gflops', 0.0):.1f} GFLOPs\n"
+            )
+        except Exception as e:
+            print(f"更新模型信息时发生错误: {str(e)}")
+            self.model_info_label.setText(
+                "模型类型：YOLOv8\n"
+                "输入尺寸：640x640\n"
+                "参数量：0 parameters\n"
+                "计算量：0.0 GFLOPs\n"
+            )
 
     def update_performance_info(self, performance_stats):
         """更新性能信息

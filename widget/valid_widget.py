@@ -5,6 +5,7 @@ from PyQt5.QtCore import Qt
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 import numpy as np
+import torch
 
 # 添加项目根目录到系统路径
 current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -16,11 +17,14 @@ from widget.label_visualizer import LabelVisualizerWidget
 from widget.dataset_import_widget import DatasetImportDialog
 from widget.dataset_validator import DatasetValidator
 from widget.model_info_widget import ModelInfoWidget
+from widget.validation.validation_thread import ValidationThread
 
 class ValidWidget(QtWidgets.QWidget):
     def __init__(self):
         super().__init__()
-        self.dataset_info = None  # 添加数据集信息属性
+        self.validation_thread = None
+        self.prediction_results = {}
+        self.dataset_info = None
         self.setupUi()
         self.connectSignals()
 
@@ -266,7 +270,7 @@ class ValidWidget(QtWidgets.QWidget):
 
     def select_dataset(self):
         """选择数据集"""
-        if self.dataset_info:
+        if self.dataset_info is not None:
             reply = QtWidgets.QMessageBox.question(
                 self,
                 "提示",
@@ -388,184 +392,135 @@ class ValidWidget(QtWidgets.QWidget):
 
     def on_preview_item_selected(self, item):
         """处理预览项选择"""
-        if hasattr(self, 'dataset_info'):
+        if item is None:  # 添加空值检查
+            return
+        
+        try:
             img_file = item.text()
+            if not hasattr(self, 'dataset_info'):
+                return
+            
             current_split = self.split_combo.currentText()
             
             # 构建图片路径
-            split_dir = os.path.join(self.dataset_info['processed_path'], current_split, 'images')
+            split_dir = os.path.join(self.dataset_info['processed_path'], 
+                                   current_split, 'images')
             if not os.path.exists(split_dir):
-                split_dir = os.path.join(self.dataset_info['processed_path'], 'images', current_split)
+                split_dir = os.path.join(self.dataset_info['processed_path'], 
+                                       'images', current_split)
             
             img_path = os.path.normpath(os.path.join(split_dir, img_file))
             
-            # 构建标签路径 - 将 images 替换为 labels并将图片扩展名改为.txt
+            # 构建标签路径
             label_file = os.path.splitext(img_file)[0] + '.txt'
-            labels_dir = os.path.join(self.dataset_info['processed_path'], current_split, 'labels')
+            labels_dir = os.path.join(self.dataset_info['processed_path'], 
+                                    current_split, 'labels')
             if not os.path.exists(labels_dir):
-                labels_dir = os.path.join(self.dataset_info['processed_path'], 'labels', current_split)
+                labels_dir = os.path.join(self.dataset_info['processed_path'], 
+                                        'labels', current_split)
             
             label_path = os.path.normpath(os.path.join(labels_dir, label_file))
             
             # 显示原始标注
             self.ground_truth_widget.set_image(img_path, label_path)
             
-            # 如果有预测结果，显示预测结果
-            if hasattr(self, 'prediction_results') and img_file in self.prediction_results:
+            # 显示预测结果
+            if img_file in self.prediction_results:
                 pred_label_path = self.prediction_results[img_file]
                 self.prediction_widget.set_image(img_path, pred_label_path)
             else:
-                # 如果没有预测结果，显示原图
+                # 如果没有预测结果，只显示原图
                 self.prediction_widget.set_image(img_path)
+            
+        except Exception as e:
+            print(f"预览图片时发生错误: {str(e)}")
 
     def start_validation(self):
         """开始验证"""
-        # 检查必要条件
-        if not hasattr(self, 'dataset_info'):
-            QtWidgets.QMessageBox.warning(self, "警告", "请先选择数据集")
-            return
-        if self.weights_path_label.text() == "模型权重：未选择":
-            QtWidgets.QMessageBox.warning(self, "警告", "请先选择模型权重文件")
+        if not self._check_validation_prerequisites():
             return
 
         try:
-            # 更新UI状态
-            self.start_valid_btn.setEnabled(False)
-            self.stop_valid_btn.setEnabled(True)
-            self.progress_bar.setValue(0)
-
-            # 获取当前设置
-            model_type = self.model_type_combo.currentText()
-            weights_path = self.weights_path_label.text().replace("模型权重：", "")
-            conf_thresh = float(self.conf_value_label.text())
-            iou_thresh = float(self.iou_value_label.text())
-            current_split = self.split_combo.currentText()
-
-            # 创建临时目录存储预测结果
-            temp_pred_dir = os.path.join(self.dataset_info['processed_path'], 'temp_predictions')
-            os.makedirs(temp_pred_dir, exist_ok=True)
-
-            # 初始化预测结果字典
-            self.prediction_results = {}
-
-            # 获取图片列表
-            split_dir = os.path.join(self.dataset_info['processed_path'], current_split, 'images')
-            if not os.path.exists(split_dir):
-                split_dir = os.path.join(self.dataset_info['processed_path'], 'images', current_split)
+            self._prepare_validation_ui()
             
-            image_files = [f for f in os.listdir(split_dir) 
-                          if f.lower().endswith(('.jpg', '.jpeg', '.png'))]
-            total_images = len(image_files)
-
-            # TODO: 根据模型类型初始化对应的模型
-            if model_type == "YOLOv8":
-                from ultralytics import YOLO
-                model = YOLO(weights_path)
-                
-                # 更新模型信息
-                model_stats = {
-                    'params': model.model.stats['params'],
-                    'gradients': model.model.stats['gradients'],
-                    'flops': model.model.stats['flops']
-                }
-                self.model_info_widget.update_model_info(model_stats)
-            else:
-                raise NotImplementedError(f"暂不支持的模型类型: {model_type}")
-
-            # 初始化性能统计
-            total_stats = {
-                'preprocess': 0,
-                'inference': 0,
-                'loss': 0,
-                'postprocess': 0
-            }
+            # 如果列表有项目但没有选中项，自动选择第一个
+            if self.preview_list.count() > 0 and self.preview_list.currentItem() is None:
+                self.preview_list.setCurrentRow(0)
             
-            # 处理每张图片
-            for i, img_file in enumerate(image_files):
-                img_path = os.path.normpath(os.path.join(split_dir, img_file))
-                
-                # 运行预测
-                results = model(img_path, conf=conf_thresh, iou=iou_thresh)
-                
-                # 保存预测结果为YOLO格式
-                pred_label_path = os.path.join(temp_pred_dir, 
-                                             os.path.splitext(img_file)[0] + '_pred.txt')
-                
-                # 将预测结果转换为YOLO格式并保存
-                with open(pred_label_path, 'w') as f:
-                    for r in results[0].boxes.data:
-                        cls, x, y, w, h, conf = r
-                        f.write(f"{int(cls)} {x} {y} {w} {h}\n")
-                
-                # 记录预测结果路径
-                self.prediction_results[img_file] = pred_label_path
-                
-                # 更新进度
-                progress = int((i + 1) / total_images * 100)
-                self.progress_bar.setValue(progress)
-
-                # 计算并更新平均性能指标
-                if total_images > 0:
-                    avg_stats = {
-                        key: value / total_images 
-                        for key, value in total_stats.items()
-                    }
-                    self.model_info_widget.update_performance_info(avg_stats)
-
-            # 更新评估指标（示例数据，实际应从模型评估结果获取）
-            metrics = {
-                'mAP50': 0.85,
-                'mAP50-95': 0.65,
-                'inference_time': avg_stats['inference']
-            }
-            self.model_info_widget.update_metrics(metrics)
-
-            # 更新类别详细指标（示例数据，实际应从模型评估结果获取）
-            class_metrics = [
-                {
-                    'name': 'all',
-                    'images': 360,
-                    'instances': 808,
-                    'precision': 0.705,
-                    'recall': 0.708,
-                    'map50': 0.773,
-                    'map50_95': 0.437
-                },
-                {
-                    'name': 'crazing',
-                    'images': 76,
-                    'instances': 169,
-                    'precision': 0.572,
-                    'recall': 0.331,
-                    'map50': 0.49,
-                    'map50_95': 0.206
-                },
-                # ... 其他类别的数据 ...
-            ]
-            self.model_info_widget.update_class_metrics(class_metrics)
-
-            # 更新UI状态
-            self.start_valid_btn.setEnabled(True)
-            self.stop_valid_btn.setEnabled(False)
-            self.progress_bar.setValue(100)
-
-            # 如果当前有选中的图片，更新显示
-            current_item = self.preview_list.currentItem()
-            if current_item:
-                self.on_preview_item_selected(current_item)
-
+            validation_config = self._create_validation_config()
+            self._start_validation_thread(validation_config)
         except Exception as e:
-            QtWidgets.QMessageBox.critical(
-                self,
-                "错误",
-                f"验证过程中发生错误：{str(e)}"
-            )
-            self.start_valid_btn.setEnabled(True)
-            self.stop_valid_btn.setEnabled(False)
+            self._handle_startup_error(e)
+
+    def _check_validation_prerequisites(self):
+        """检查验证必要条件"""
+        if not hasattr(self, 'dataset_info'):
+            QtWidgets.QMessageBox.warning(self, "警告", "请先选择数据集")
+            return False
+        if self.weights_path_label.text() == "模型权重：未选择":
+            QtWidgets.QMessageBox.warning(self, "警告", "请先选择模型权重文件")
+            return False
+        return True
+
+    def _prepare_validation_ui(self):
+        """准备验证UI"""
+        self.start_valid_btn.setEnabled(False)
+        self.stop_valid_btn.setEnabled(True)
+        self.progress_bar.setValue(0)
+
+    def _create_validation_config(self):
+        """创建验证配置"""
+        device = 'cuda' if torch.cuda.is_available() else 'cpu'
+        return {
+            'model_type': self.model_type_combo.currentText(),
+            'weights_path': self.weights_path_label.text().replace("模型权重：", ""),
+            'conf_thresh': float(self.conf_value_label.text()),
+            'iou_thresh': float(self.iou_value_label.text()),
+            'current_split': self.split_combo.currentText(),
+            'batch_size': 16,
+            'device': device,
+            'num_workers': 4,
+            'half': device == 'cuda'  # 只在 CUDA 可用时启用半精度
+        }
+
+    def _start_validation_thread(self, config):
+        """启动验证线程"""
+        self.validation_thread = ValidationThread(config, self.dataset_info)
+        self.validation_thread.progress_updated.connect(self.update_progress)
+        self.validation_thread.result_ready.connect(self.update_results)
+        self.validation_thread.error_occurred.connect(self.handle_error)
+        self.validation_thread.prediction_ready.connect(self.handle_prediction)
+        self.validation_thread.start()
+
+    def update_progress(self, progress):
+        """更新进度"""
+        self.progress_bar.setValue(progress)
+
+    def update_results(self, metrics):
+        """更新验证结果"""
+        self.model_info_widget.update_metrics(metrics)
+        self.model_info_widget.update_performance_info(metrics)
+        self.model_info_widget.update_model_info(metrics)
+
+    def handle_error(self, error_msg):
+        """处理验证错误"""
+        QtWidgets.QMessageBox.critical(self, "错误", f"验证过程中发生错误：{error_msg}")
+        self.start_valid_btn.setEnabled(True)
+        self.stop_valid_btn.setEnabled(False)
+
+    def handle_prediction(self, img_file, pred_label_path):
+        """处理预测结果"""
+        self.prediction_results[img_file] = pred_label_path
+        
+        # 添加空值检查
+        current_item = self.preview_list.currentItem()
+        if current_item is not None:  # 只在有选中项时更新显示
+            self.on_preview_item_selected(current_item)
 
     def stop_validation(self):
         """停止验证"""
-        # TODO: 实现停止验证逻辑
+        if self.validation_thread:
+            self.validation_thread.stop()
         self.start_valid_btn.setEnabled(True)
         self.stop_valid_btn.setEnabled(False)
 

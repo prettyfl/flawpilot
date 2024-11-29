@@ -68,8 +68,8 @@ class LabelVisualizerWidget(QWidget):
                     for line in f:
                         parts = line.strip().split()
                         if len(parts) >= 5:
+                            # 在循环内部定义变量，确保每次迭代都有新的值
                             class_id = int(parts[0])
-                            class_ids.add(class_id)
                             x_center = float(parts[1])
                             y_center = float(parts[2])
                             width = float(parts[3])
@@ -83,17 +83,17 @@ class LabelVisualizerWidget(QWidget):
                             h = int(height * img_h)
                             
                             self.boxes.append((class_id, x, y, w, h))
-
-                    print(f"读取标注: class_id={class_id}, 坐标=({x},{y},{w},{h})")
-                    if self.class_names:
-                        print(f"对应类别名称: {self.class_names[class_id] if class_id < len(self.class_names) else 'unknown'}")
-                        
+                            class_ids.add(class_id)
+                            
+                            # 只在成功读取数据后打印
+                            print(f"读取标注: class_id={class_id}, 坐标=({x},{y},{w},{h})")
+                            if self.class_names:
+                                print(f"对应类别名称: {self.class_names[class_id] if class_id < len(self.class_names) else 'unknown'}")
+                
                     # 确保有足够的颜色
-                    if not self.class_colors or len(self.class_colors) <= max(class_ids):
+                    if class_ids and (not self.class_colors or len(self.class_colors) <= max(class_ids)):
                         self.generate_colors(max(class_ids) + 1)
-                    # 调试输出
-                    
-            
+                
             self.update_display()
             
         except Exception as e:
