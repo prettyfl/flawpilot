@@ -29,6 +29,8 @@ class LabelVisualizerWidget(QWidget):
         self.show_labels = True
         self.line_thickness = 2
         self.font_scale = 0.5
+        self.show_confidence = False
+        self.confidences = []
         
         # 如果提供了YAML路径，加载类别名称
         if yaml_path:
@@ -46,7 +48,7 @@ class LabelVisualizerWidget(QWidget):
             print(f"Warning: Could not load class names from YAML: {str(e)}")
             return False
     
-    def set_image(self, image_path, label_path=None):
+    def set_image(self, image_path, label_path=None, confidences=None):
         """设置要显示的图片和标注"""
         try:
             # 读取图片
@@ -60,6 +62,7 @@ class LabelVisualizerWidget(QWidget):
             
             # 清空已有的框
             self.boxes = []
+            self.confidences = confidences if confidences else []
             
             # 如果有标注文件，读取标注
             if label_path and os.path.exists(label_path):
@@ -128,8 +131,7 @@ class LabelVisualizerWidget(QWidget):
         
         # 绘制标注框
         if self.boxes and self.class_colors:
-            for class_id, x, y, w, h in self.boxes:
-                # 确保class_id在有效范围内
+            for i, (class_id, x, y, w, h) in enumerate(self.boxes):
                 if class_id < len(self.class_colors):
                     color = self.class_colors[class_id]
                     rgb_color = (color.red(), color.green(), color.blue())
@@ -148,6 +150,10 @@ class LabelVisualizerWidget(QWidget):
                         else:
                             label = f"Class {class_id}"
                             
+                        # 只在显示置信度且有置信度值时添加置信度信息
+                        if self.show_confidence and i < len(self.confidences):
+                            label = f"{label} {self.confidences[i]:.2f}"
+                        
                         cv2.putText(display_image, 
                                   label, 
                                   (x, y - 5),

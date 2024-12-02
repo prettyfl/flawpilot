@@ -440,13 +440,15 @@ class ValidWidget(QtWidgets.QWidget):
             
             label_path = os.path.normpath(os.path.join(labels_dir, label_file))
             
-            # 显示原始标注
+            # 显示原始标注（不显示置信度）
+            self.ground_truth_widget.show_confidence = False
             self.ground_truth_widget.set_image(img_path, label_path)
             
-            # 显示预测结果
+            # 显示预测结果（显示置信度）
+            self.prediction_widget.show_confidence = True
             if img_file in self.prediction_results:
-                pred_label_path = self.prediction_results[img_file]
-                self.prediction_widget.set_image(img_path, pred_label_path)
+                pred_label_path, confidences = self.prediction_results[img_file]
+                self.prediction_widget.set_image(img_path, pred_label_path, confidences)
             else:
                 # 如果没有预测结果，只显示原图
                 self.prediction_widget.set_image(img_path)
@@ -531,11 +533,16 @@ class ValidWidget(QtWidgets.QWidget):
         self.start_valid_btn.setEnabled(True)
         self.stop_valid_btn.setEnabled(False)
 
-    def handle_prediction(self, img_file, pred_label_path):
-        """处理预测结果"""
-        self.prediction_results[img_file] = pred_label_path
+    def handle_prediction(self, img_file, pred_label_path, confidences=None):
+        """处理预测结果
+        Args:
+            img_file: 图片文件名
+            pred_label_path: 预测标签文件路径
+            confidences: 预测框的置信度列表
+        """
+        self.prediction_results[img_file] = (pred_label_path, confidences)
         
-        # 添加空值检查
+        # 更新显示
         current_item = self.preview_list.currentItem()
         if current_item is not None:  # 只在有选中项时更新显示
             self.on_preview_item_selected(current_item)
