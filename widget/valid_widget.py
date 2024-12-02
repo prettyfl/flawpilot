@@ -145,9 +145,24 @@ class ValidWidget(QtWidgets.QWidget):
         self.control_group.setLayout(control_layout)
         left_layout.addWidget(self.control_group)
 
-        # 5. 验证结果显示
-        self.model_info_widget = ModelInfoWidget("验证结果")
-        left_layout.addWidget(self.model_info_widget)
+        # 5. 验证结果显示区域
+        results_layout = QtWidgets.QVBoxLayout()
+        
+        # 创建ModelInfoWidget实例
+        self.model_info_widget = ModelInfoWidget()
+        results_layout.addWidget(self.model_info_widget)
+        
+        # 添加导出按钮布局
+        export_layout = QtWidgets.QHBoxLayout()
+        self.export_image_btn = QtWidgets.QPushButton("导出验证结果图片")
+        self.export_excel_btn = QtWidgets.QPushButton("导出验证信息Excel")
+        self.export_image_btn.setEnabled(False)  # 初始禁用
+        self.export_excel_btn.setEnabled(False)  # 初始禁用
+        export_layout.addWidget(self.export_image_btn)
+        export_layout.addWidget(self.export_excel_btn)
+        
+        results_layout.addLayout(export_layout)
+        left_layout.addLayout(results_layout)
 
         # 右侧显示面板
         self.right_panel = QtWidgets.QWidget()
@@ -215,6 +230,10 @@ class ValidWidget(QtWidgets.QWidget):
         
         # 添加分割选择变化的信号连接
         self.split_combo.currentTextChanged.connect(self.on_split_changed)
+        
+        # 添加导出按钮信号连接
+        self.export_image_btn.clicked.connect(self.export_results_as_image)
+        self.export_excel_btn.clicked.connect(self.export_results_as_excel)
 
     def set_dataset(self, dataset_info):
         """设置数据集信息"""
@@ -501,6 +520,10 @@ class ValidWidget(QtWidgets.QWidget):
         self.model_info_widget.update_metrics(metrics)
         self.model_info_widget.update_performance_info(metrics)
         self.model_info_widget.update_model_info(metrics)
+        
+        # 启用导出按钮
+        self.export_image_btn.setEnabled(True)
+        self.export_excel_btn.setEnabled(True)
 
     def handle_error(self, error_msg):
         """处理验证错误"""
@@ -523,6 +546,99 @@ class ValidWidget(QtWidgets.QWidget):
             self.validation_thread.stop()
         self.start_valid_btn.setEnabled(True)
         self.stop_valid_btn.setEnabled(False)
+        # 禁用导出按钮
+        self.export_image_btn.setEnabled(False)
+        self.export_excel_btn.setEnabled(False)
+
+    def export_results_as_image(self):
+        """导出验证结果图片"""
+        try:
+            # 选择导出目录
+            export_dir = QtWidgets.QFileDialog.getExistingDirectory(
+                self,
+                "选择导出目录",
+                "",
+                QtWidgets.QFileDialog.ShowDirsOnly
+            )
+            
+            if export_dir:
+                # 获取验证结果图片目录
+                results_dir = os.path.dirname(self.validation_thread.results_dir)
+                result_images = [
+                    'confusion_matrix_normalized.png',
+                    'confusion_matrix.png',
+                    'F1_curve.png',
+                    'P_curve.png',
+                    'PR_curve.png',
+                    'R_curve.png'
+                ]
+                
+                # 复制结果图片到导出目录
+                import shutil
+                copied_files = []
+                for img_name in result_images:
+                    src_path = os.path.join(results_dir, img_name)
+                    if os.path.exists(src_path):
+                        dst_path = os.path.join(export_dir, img_name)
+                        shutil.copy2(src_path, dst_path)
+                        copied_files.append(img_name)
+                
+                if copied_files:
+                    QtWidgets.QMessageBox.information(
+                        self,
+                        "成功",
+                        f"已导出以下结果图片到 {export_dir}:\n" + "\n".join(copied_files)
+                    )
+                else:
+                    QtWidgets.QMessageBox.warning(
+                        self,
+                        "警告",
+                        "未找到任何结果图片"
+                    )
+                
+        except Exception as e:
+            QtWidgets.QMessageBox.critical(
+                self,
+                "错误",
+                f"导出图片时发生错误: {str(e)}"
+            )
+
+    def export_results_as_excel(self):
+        """导出验证结果为Excel"""
+        try:
+            import pandas as pd
+            
+            file_path, _ = QtWidgets.QFileDialog.getSaveFileName(
+                self,
+                "保存Excel文件",
+                "",
+                "Excel Files (*.xlsx)"
+            )
+            
+            if file_path:
+                # 从model_info_widget获取结果数据
+                metrics = self.model_info_widget.get_metrics()
+                
+                # 创建DataFrame
+                df = pd.DataFrame([{
+                    '指标': k,
+                    '数值': v
+                } for k, v in metrics.items()])
+                
+                # 保存为Excel
+                df.to_excel(file_path, index=False)
+                
+                QtWidgets.QMessageBox.information(
+                    self,
+                    "成功",
+                    f"结果已保存至: {file_path}"
+                )
+        except Exception as e:
+            QtWidgets.QMessageBox.critical(
+                self,
+                "错误",
+                f"导出Excel时发生错误: {str(e)}"
+            )
 
 if __name__ == "__main__":
     import sys

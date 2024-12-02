@@ -137,4 +137,24 @@ class ModelInfoWidget(QtWidgets.QGroupBox):
             # 设置mAP50-95
             self.class_metrics_table.setItem(
                 row, 6, QtWidgets.QTableWidgetItem(f"{metrics['map50_95']:.3f}"))
+
+    def get_metrics(self):
+        """获取所有指标数据"""
+        metrics = {}
+        
+        # 从性能信息标签获取数据
+        performance_text = self.performance_info_label.text()
+        for line in performance_text.split('\n'):
+            if ':' in line:
+                key, value = line.split(':', 1)
+                metrics[key.strip()] = value.strip()
+        
+        # 从模型信息标签获取数据        
+        model_text = self.model_info_label.text()
+        for line in model_text.split('\n'):
+            if ':' in line:
+                key, value = line.split(':', 1)
+                metrics[key.strip()] = value.strip()
+                
+        return metrics
   

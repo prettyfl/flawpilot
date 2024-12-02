@@ -3,6 +3,8 @@ import time
 import torch
 import numpy as np
 from PyQt5.QtCore import QThread, pyqtSignal
+import shutil
+from ultralytics import YOLO
 
 class ValidationThread(QThread):
     """验证进程"""
@@ -20,11 +22,34 @@ class ValidationThread(QThread):
     def run(self):
         """验证线程的主运行方法"""
         try:
-            model = self._init_model()
-            metrics = self._validate(model)
+            # 加载模型
+            model = YOLO(self.config['weights_path'])
+            
+            # 验证配置
+            val_args = dict(
+                data=self.dataset_yaml,  # 数据集配置文件
+                batch=self.config['batch_size'],
+                device=self.config['device'],
+                conf=self.config['conf_thresh'],
+                iou=self.config['iou_thresh'],
+                half=self.config['half'],
+                plots=True,  # 确保生成评估图表
+                save_json=False,
+                save_hybrid=False,
+                save_conf=True
+            )
+            
+            # 运行验证
+            metrics = model.val(**val_args)
+            
+            # 结果目录就是模型自动生成的 'runs/val' 目录
+            self.results_dir = model.validator.save_dir
+            
+            # 发送结果信号
             self.result_ready.emit(metrics)
+            
         except Exception as e:
-            self.error_occurred.emit(f"验证过程发生错误: {str(e)}")
+            self.error_occurred.emit(str(e))
     
     def _init_model(self):
         """初始化模型"""
@@ -96,7 +121,7 @@ class ValidationThread(QThread):
     def _create_temp_dir(self):
         """创建临时预测结果目录"""
         temp_pred_dir = os.path.join(
-            self.dataset_info['processed_path'], 
+            os.path.dirname(self.dataset_info['processed_path']), 
             'temp_predictions'
         )
         os.makedirs(temp_pred_dir, exist_ok=True)
@@ -121,26 +146,40 @@ class ValidationThread(QThread):
         
     def _process_single_image(self, model, img_file, split_dir, temp_pred_dir, metrics):
         """处理单张图片"""
-        start_time = time.time()
-        
-        img_path = os.path.join(split_dir, img_file)
-        results = model(
-            img_path, 
-            conf=self.config['conf_thresh'],
-            iou=self.config['iou_thresh']
-        )
-        
-        metrics['inference_time'].append(time.time() - start_time)
-        
-        pred_label_path = os.path.join(
-            temp_pred_dir, 
-            os.path.splitext(img_file)[0] + '_pred.txt'
-        )
-        
-        self._save_predictions(results, pred_label_path)
-        self.prediction_ready.emit(img_file, pred_label_path)
-        
-        return metrics
+        try:
+            start_time = time.time()
+            
+            print(f"\nProcessing image: {img_file}")
+            print(f"Confidence threshold: {self.config['conf_thresh']}")
+            print(f"IOU threshold: {self.config['iou_thresh']}")
+            
+            img_path = os.path.join(split_dir, img_file)
+            print(f"Image path: {img_path}")
+            
+            results = model(
+                img_path, 
+                conf=self.config['conf_thresh'],
+                iou=self.config['iou_thresh']
+            )
+            
+            print(f"Detection results: {results}")
+            print(f"Number of detections: {len(results[0].boxes) if results and len(results) > 0 else 0}")
+            
+            metrics['inference_time'].append(time.time() - start_time)
+            
+            pred_label_path = os.path.join(
+                temp_pred_dir, 
+                os.path.splitext(img_file)[0] + '_pred.txt'
+            )
+            
+            self._save_predictions(results, pred_label_path)
+            self.prediction_ready.emit(img_file, pred_label_path)
+            
+            return metrics
+            
+        except Exception as e:
+            print(f"Error processing image {img_file}: {str(e)}")
+            raise
         
     def _save_predictions(self, results, pred_label_path):
         """保存预测结果"""
@@ -226,3 +265,12 @@ class ValidationThread(QThread):
     def stop(self):
         """停止验证进程"""
         self._is_running = False 
+    
+    def cleanup(self):
+        """清理临时预测文件"""
+        temp_pred_dir = os.path.join(
+            os.path.dirname(self.dataset_info['processed_path']), 
+            'temp_predictions'
+        )
+        if os.path.exists(temp_pred_dir):
+            shutil.rmtree(temp_pred_dir)
