@@ -12,7 +12,7 @@ class ExportWidget(QtWidgets.QWidget):
 
     def setupUi(self):
         self.setObjectName("ExportWidget")
-        self.resize(1920, 1080)
+        self.resize(1200, 800)
 
         self.left_container = QtWidgets.QWidget()
         left_layout = QtWidgets.QVBoxLayout(self.left_container)
@@ -34,20 +34,79 @@ class ExportWidget(QtWidgets.QWidget):
         left_layout.addWidget(self.groupBox_export_device)
 
         # 模型参数
-        self.groupBox_model_params = QtWidgets.QGroupBox("导出模型")
+        self.groupBox_model_params = QtWidgets.QGroupBox("模型配置")
         self.layout_model_params = QtWidgets.QVBoxLayout(self.groupBox_model_params)
 
-        self.model_selection_layout = QtWidgets.QHBoxLayout()
-        self.label_model_name = QtWidgets.QLabel("模型名称:")
-        self.input_model_name = QtWidgets.QComboBox()
-        self.input_model_name.addItem("DeeplabV3Plus")
-        self.input_model_name.addItem("UNet")
-        self.model_selection_layout.addWidget(self.label_model_name)
-        self.model_selection_layout.addWidget(self.input_model_name)
-        self.model_selection_layout.addStretch()
+        # 添加模型格式选择
+        self.format_layout = QtWidgets.QHBoxLayout()
+        self.label_format = QtWidgets.QLabel("导出格式:")
+        self.combo_format = QtWidgets.QComboBox()
+        self.combo_format.addItems(["ONNX", "TorchScript", "TensorRT"])
+        self.format_layout.addWidget(self.label_format)
+        self.format_layout.addWidget(self.combo_format)
+        self.format_layout.addStretch()
+        self.layout_model_params.addLayout(self.format_layout)
 
-        self.layout_model_params.addLayout(self.model_selection_layout)
-        left_layout.addWidget(self.groupBox_model_params)
+        # 添加量化选项
+        self.quant_layout = QtWidgets.QHBoxLayout()
+        self.check_quantization = QtWidgets.QCheckBox("启用量化")
+        self.combo_quant_type = QtWidgets.QComboBox()
+        self.combo_quant_type.addItems(["INT8", "FP16", "Dynamic"])
+        self.combo_quant_type.setEnabled(False)
+        self.check_quantization.stateChanged.connect(
+            lambda state: self.combo_quant_type.setEnabled(state == Qt.Checked)
+        )
+        self.quant_layout.addWidget(self.check_quantization)
+        self.quant_layout.addWidget(self.combo_quant_type)
+        self.quant_layout.addStretch()
+        self.layout_model_params.addLayout(self.quant_layout)
+
+        # 添加ONNX配置选项
+        self.onnx_config = QtWidgets.QGroupBox("ONNX配置")
+        self.onnx_layout = QtWidgets.QVBoxLayout(self.onnx_config)
+        
+        self.input_shape_layout = QtWidgets.QHBoxLayout()
+        self.label_input_shape = QtWidgets.QLabel("输入尺寸:")
+        self.input_height = QtWidgets.QSpinBox()
+        self.input_width = QtWidgets.QSpinBox()
+        self.input_height.setRange(1, 4096)
+        self.input_width.setRange(1, 4096)
+        self.input_height.setValue(640)
+        self.input_width.setValue(640)
+        self.input_shape_layout.addWidget(self.label_input_shape)
+        self.input_shape_layout.addWidget(self.input_height)
+        self.input_shape_layout.addWidget(self.input_width)
+        self.onnx_layout.addLayout(self.input_shape_layout)
+        
+        self.check_dynamic = QtWidgets.QCheckBox("动态批次大小")
+        self.onnx_layout.addWidget(self.check_dynamic)
+        self.layout_model_params.addWidget(self.onnx_config)
+
+        # 添加性能评估部分
+        self.groupBox_metrics = QtWidgets.QGroupBox("性能指标")
+        self.metrics_layout = QtWidgets.QVBoxLayout(self.groupBox_metrics)
+        
+        self.metrics_table = QtWidgets.QTableWidget(4, 2)
+        self.metrics_table.setHorizontalHeaderLabels(["指标", "值"])
+        self.metrics_table.setItem(0, 0, QtWidgets.QTableWidgetItem("准确率"))
+        self.metrics_table.setItem(1, 0, QtWidgets.QTableWidgetItem("精确率"))
+        self.metrics_table.setItem(2, 0, QtWidgets.QTableWidgetItem("召回率"))
+        self.metrics_table.setItem(3, 0, QtWidgets.QTableWidgetItem("F1分数"))
+        self.metrics_layout.addWidget(self.metrics_table)
+        left_layout.addWidget(self.groupBox_metrics)
+
+        # 添加导出选项
+        self.export_options = QtWidgets.QGroupBox("导出选项")
+        self.export_options_layout = QtWidgets.QVBoxLayout(self.export_options)
+        
+        self.check_export_train = QtWidgets.QCheckBox("导出训练日志")
+        self.check_export_valid = QtWidgets.QCheckBox("导出验证结果")
+        self.check_export_config = QtWidgets.QCheckBox("导出模型配置")
+        
+        self.export_options_layout.addWidget(self.check_export_train)
+        self.export_options_layout.addWidget(self.check_export_valid)
+        self.export_options_layout.addWidget(self.check_export_config)
+        left_layout.addWidget(self.export_options)
 
         # 批次大小输入
         self.batch_size_layout = QtWidgets.QHBoxLayout()
@@ -72,6 +131,33 @@ class ExportWidget(QtWidgets.QWidget):
         self.layout_model_params.addLayout(self.export_path_layout)
 
         left_layout.addWidget(self.groupBox_model_params)
+
+        # 添加导出进度条
+        self.progress_bar = QtWidgets.QProgressBar()
+        self.progress_bar.setValue(0)
+        left_layout.addWidget(self.progress_bar)
+
+        # 添加日志记录和查看功能
+        self.log_group = QtWidgets.QGroupBox("导出日志")
+        self.log_layout = QtWidgets.QVBoxLayout(self.log_group)
+        self.log_text = QtWidgets.QTextEdit()
+        self.log_text.setReadOnly(True)
+        self.log_layout.addWidget(self.log_text)
+        left_layout.addWidget(self.log_group)
+
+        # 添加模型压缩选项
+        self.compress_layout = QtWidgets.QHBoxLayout()
+        self.check_compress = QtWidgets.QCheckBox("启用模型压缩")
+        self.combo_compress_type = QtWidgets.QComboBox()
+        self.combo_compress_type.addItems(["ZIP", "TAR.GZ"])
+        self.combo_compress_type.setEnabled(False)
+        self.check_compress.stateChanged.connect(
+            lambda state: self.combo_compress_type.setEnabled(state == Qt.Checked)
+        )
+        self.compress_layout.addWidget(self.check_compress)
+        self.compress_layout.addWidget(self.combo_compress_type)
+        self.compress_layout.addStretch()
+        self.layout_model_params.addLayout(self.compress_layout)
 
         # 确认按钮
         self.btnConfirm = QtWidgets.QPushButton("确认")
@@ -112,11 +198,55 @@ class ExportWidget(QtWidgets.QWidget):
             self.input_export_path.setText(path)
 
     def confirm_export(self):
-        model_name = self.input_model_name.currentText()
-        batch_size = self.input_batch_size.value()
-        export_path = self.input_export_path.text()
-        selected_device = self.combo_device.currentText()
-        print(f"模型名称: {model_name}, 批次大小: {batch_size}, 导出路径: {export_path}, 选择的设备: {selected_device}")
+        try:
+            self.progress_bar.setValue(0)
+            self.log_text.clear()
+            self.log_text.append("开始导出...")
+
+            export_config = {
+                "model_name": self.input_model_name.currentText(),
+                "export_format": self.combo_format.currentText(),
+                "batch_size": self.input_batch_size.value(),
+                "export_path": self.input_export_path.text(),
+                "device": self.combo_device.currentText(),
+                "quantization": {
+                    "enabled": self.check_quantization.isChecked(),
+                    "type": self.combo_quant_type.currentText()
+                },
+                "input_shape": (self.input_height.value(), self.input_width.value()),
+                "dynamic_batch": self.check_dynamic.isChecked(),
+                "export_options": {
+                    "train_log": self.check_export_train.isChecked(),
+                    "valid_results": self.check_export_valid.isChecked(),
+                    "model_config": self.check_export_config.isChecked()
+                },
+                "compress": {
+                    "enabled": self.check_compress.isChecked(),
+                    "type": self.combo_compress_type.currentText()
+                }
+            }
+            
+            # 这里添加实际的导出逻辑
+            self.export_model(export_config)
+            
+        except Exception as e:
+            QtWidgets.QMessageBox.critical(self, "错误", f"导出失败: {str(e)}")
+            self.log_text.append(f"导出失败: {str(e)}")
+
+    def export_model(self, config):
+        # 模拟导出过程
+        for i in range(1, 101):
+            QtCore.QThread.msleep(50)  # 模拟耗时操作
+            self.progress_bar.setValue(i)
+            self.log_text.append(f"导出进度: {i}%")
+        
+        # 模拟导出完成
+        self.log_text.append("导出完成！")
+        if config["compress"]["enabled"]:
+            self.log_text.append(f"正在压缩为 {config['compress']['type']} 格式...")
+            # 模拟压缩过程
+            QtCore.QThread.msleep(500)
+            self.log_text.append("压缩完成！")
 
 if __name__ == "__main__":
     import sys
