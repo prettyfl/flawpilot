@@ -86,12 +86,26 @@ class ExportWidget(QtWidgets.QWidget):
         self.groupBox_metrics = QtWidgets.QGroupBox("性能指标")
         self.metrics_layout = QtWidgets.QVBoxLayout(self.groupBox_metrics)
         
-        self.metrics_table = QtWidgets.QTableWidget(4, 2)
-        self.metrics_table.setHorizontalHeaderLabels(["指标", "值"])
+        # 创建3行2列的表格布局
+        self.metrics_table = QtWidgets.QTableWidget(3, 4)  # 3行4列
+        self.metrics_table.setHorizontalHeaderLabels(["指标", "值", "指标", "值"])
+
+        # 设置左侧三个指标
         self.metrics_table.setItem(0, 0, QtWidgets.QTableWidgetItem("准确率"))
         self.metrics_table.setItem(1, 0, QtWidgets.QTableWidgetItem("精确率"))
         self.metrics_table.setItem(2, 0, QtWidgets.QTableWidgetItem("召回率"))
-        self.metrics_table.setItem(3, 0, QtWidgets.QTableWidgetItem("F1分数"))
+
+        # 设置右侧三个指标
+        self.metrics_table.setItem(0, 2, QtWidgets.QTableWidgetItem("F1分数"))
+        self.metrics_table.setItem(1, 2, QtWidgets.QTableWidgetItem("漏检率"))
+        self.metrics_table.setItem(2, 2, QtWidgets.QTableWidgetItem("错检率"))
+
+        # 设置表格样式
+        self.metrics_table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
+        self.metrics_table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)  # 设置为只读
+        self.metrics_table.verticalHeader().setVisible(False)  # 隐藏行号
+
+        # 将表格添加到布局中
         self.metrics_layout.addWidget(self.metrics_table)
         left_layout.addWidget(self.groupBox_metrics)
 
