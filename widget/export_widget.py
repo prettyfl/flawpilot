@@ -1,6 +1,6 @@
 from PyQt5 import QtCore, QtGui, QtWidgets
 import PyQt5.QtWidgets
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QThread, pyqtSignal
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 import numpy as np
@@ -12,12 +12,36 @@ import matplotlib
 matplotlib.rcParams['font.sans-serif'] = ['SimHei']  # 设置默认字体为黑体
 matplotlib.rcParams['axes.unicode_minus'] = False  # 解决保存图像时负号'-'显示为方块的问题
 
+class ExportWorker(QThread):
+    """导出工作线程"""
+    progress = pyqtSignal(int)
+    log = pyqtSignal(str)
+    finished = pyqtSignal(bool, str)
+
+    def __init__(self, config):
+        super().__init__()
+        self.config = config
+
+    def run(self):
+        try:
+            # 实际的导出逻辑
+            total_steps = 100
+            for i in range(total_steps):
+                self.progress.emit(i + 1)
+                self.log.emit(f"导出进度: {i + 1}%")
+                QThread.msleep(50)
+            
+            self.finished.emit(True, "导出成功")
+        except Exception as e:
+            self.finished.emit(False, str(e))
+
 class ExportWidget(QtWidgets.QWidget):
     def __init__(self):
         super().__init__()
         self.setupUi()
         self.train_metrics = None
         self.setup_charts()
+        self.setup_connections()
         
     def setup_charts(self):
         """设置右侧图表"""
@@ -141,7 +165,7 @@ class ExportWidget(QtWidgets.QWidget):
                 metrics_dict = self.train_metrics
             
             if metrics_dict is None:
-                # 如果���有提供指标，清空所有值
+                # 如果没有提供指标，清空所有值
                 for row in range(3):
                     self.metrics_table.setItem(row, 1, QtWidgets.QTableWidgetItem(""))
                     self.metrics_table.setItem(row, 3, QtWidgets.QTableWidgetItem(""))
@@ -355,6 +379,23 @@ class ExportWidget(QtWidgets.QWidget):
         self.main_layout.setStretch(0, 4)  # 左侧容器
         self.main_layout.setStretch(1, 6)  # 右侧容器
 
+    def setup_connections(self):
+        """设置信号连接"""
+        # 量化选项连接
+        self.check_quantization.stateChanged.connect(self.on_quantization_changed)
+        
+        # 压缩选项连接
+        self.check_compress.stateChanged.connect(self.on_compress_changed)
+        
+        # 导出格式变更连接
+        self.combo_format.currentTextChanged.connect(self.on_format_changed)
+        
+        # 浏览按钮连接
+        self.btnBrowse.clicked.connect(self.browse_export_path)
+        
+        # 确认按钮连接
+        self.btnConfirm.clicked.connect(self.confirm_export)
+
     def browse_export_path(self):
         options = QtWidgets.QFileDialog.Options()
         path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "选择导出路径", "", "All Files (*)", options=options)
@@ -362,55 +403,119 @@ class ExportWidget(QtWidgets.QWidget):
             self.input_export_path.setText(path)
 
     def confirm_export(self):
+        """使用线程处理导出"""
         try:
-            self.progress_bar.setValue(0)
-            self.log_text.clear()
-            self.log_text.append("开始导出...")
+            export_config = self.get_export_config()
+            if not self.validate_export_config(export_config):
+                return
 
-            export_config = {
-                "model_name": self.input_model_name.currentText(),
-                "export_format": self.combo_format.currentText(),
-                "batch_size": self.input_batch_size.value(),
-                "export_path": self.input_export_path.text(),
-                "device": self.combo_device.currentText(),
-                "quantization": {
-                    "enabled": self.check_quantization.isChecked(),
-                    "type": self.combo_quant_type.currentText()
-                },
-                "input_shape": (self.input_height.value(), self.input_width.value()),
-                "dynamic_batch": self.check_dynamic.isChecked(),
-                "export_options": {
-                    "train_log": self.check_export_train.isChecked(),
-                    "valid_results": self.check_export_valid.isChecked(),
-                    "model_config": self.check_export_config.isChecked()
-                },
-                "compress": {
-                    "enabled": self.check_compress.isChecked(),
-                    "type": self.combo_compress_type.currentText()
-                }
-            }
+            # 禁用导出按钮
+            self.btnConfirm.setEnabled(False)
             
-            # 这里添加实际的导出逻辑
-            self.export_model(export_config)
+            # 创建并启动导出线程
+            self.export_worker = ExportWorker(export_config)
+            self.export_worker.progress.connect(self.progress_bar.setValue)
+            self.export_worker.log.connect(self.log_text.append)
+            self.export_worker.finished.connect(self.on_export_finished)
+            self.export_worker.start()
             
         except Exception as e:
-            QtWidgets.QMessageBox.critical(self, "错误", f"导出失败: {str(e)}")
-            self.log_text.append(f"导出失败: {str(e)}")
+            self.on_export_finished(False, str(e))
 
-    def export_model(self, config):
-        # 模拟导出过程
-        for i in range(1, 101):
-            QtCore.QThread.msleep(50)  # 模拟耗时操作
-            self.progress_bar.setValue(i)
-            self.log_text.append(f"导出进度: {i}%")
+    def on_export_finished(self, success, message):
+        """导出完成的处理"""
+        self.btnConfirm.setEnabled(True)
         
-        # 模拟导出完成
-        self.log_text.append("导出完成！")
-        if config["compress"]["enabled"]:
-            self.log_text.append(f"正在压缩为 {config['compress']['type']} 格式...")
-            # 模拟压缩过程
-            QtCore.QThread.msleep(500)
-            self.log_text.append("压缩完成！")
+        if success:
+            QtWidgets.QMessageBox.information(self, "成功", message)
+        else:
+            QtWidgets.QMessageBox.critical(self, "错误", f"导出失败: {message}")
+
+    def get_export_config(self):
+        """获取导出配置"""
+        return {
+            "device": self.combo_device.currentText(),
+            "format": self.combo_format.currentText(),
+            "quantization": {
+                "enabled": self.check_quantization.isChecked(),
+                "type": self.combo_quant_type.currentText() if self.check_quantization.isChecked() else None
+            },
+            "input_shape": (self.input_height.value(), self.input_width.value()),
+            "dynamic_batch": self.check_dynamic.isChecked(),
+            "batch_size": self.input_batch_size.value(),
+            "export_path": self.input_export_path.text(),
+            "export_options": {
+                "train_log": self.check_export_train.isChecked(),
+                "valid_results": self.check_export_valid.isChecked(),
+                "model_config": self.check_export_config.isChecked()
+            },
+            "compression": {
+                "enabled": self.check_compress.isChecked(),
+                "type": self.combo_compress_type.currentText() if self.check_compress.isChecked() else None
+            }
+        }
+
+    def validate_export_config(self, config):
+        """验证导出配置"""
+        if not config["export_path"]:
+            QtWidgets.QMessageBox.warning(self, "警告", "请选择导出路径")
+            return False
+        
+        if config["quantization"]["enabled"] and not config["quantization"]["type"]:
+            QtWidgets.QMessageBox.warning(self, "警告", "请选择量化类型")
+            return False
+        
+        return True
+
+    def save_config(self):
+        """保存当前配置"""
+        settings = QtCore.QSettings('FlawPilot', 'ExportWidget')
+        settings.setValue('export_path', self.input_export_path.text())
+        settings.setValue('format', self.combo_format.currentText())
+        settings.setValue('batch_size', self.input_batch_size.value())
+        # ... 保存其他配置
+
+    def load_config(self):
+        """加载上次的配置"""
+        settings = QtCore.QSettings('FlawPilot', 'ExportWidget')
+        self.input_export_path.setText(settings.value('export_path', ''))
+        self.combo_format.setCurrentText(settings.value('format', 'ONNX'))
+        self.input_batch_size.setValue(int(settings.value('batch_size', 1)))
+        # ... 加载其他配置
+
+    def on_quantization_changed(self, state):
+        """处理量化选项变更"""
+        self.combo_quant_type.setEnabled(state == Qt.Checked)
+        if state == Qt.Checked:
+            self.log_text.append("启用模型量化")
+        else:
+            self.log_text.append("禁用模型量化")
+
+    def on_compress_changed(self, state):
+        """处理压缩选项变更"""
+        self.combo_compress_type.setEnabled(state == Qt.Checked)
+        if state == Qt.Checked:
+            self.log_text.append("启用模型压缩")
+        else:
+            self.log_text.append("禁用模型压缩")
+
+    def on_format_changed(self, format_type):
+        """处理导出格式变更"""
+        # 根据不同格式启用/禁用相关选项
+        is_onnx = format_type == "ONNX"
+        self.onnx_config.setVisible(is_onnx)
+        self.check_dynamic.setEnabled(is_onnx)
+        
+        # 更新日志
+        self.log_text.append(f"选择导出格式: {format_type}")
+        
+        # 根据格式类型更新量化选项
+        if format_type == "TensorRT":
+            self.combo_quant_type.clear()
+            self.combo_quant_type.addItems(["FP16", "INT8"])
+        else:
+            self.combo_quant_type.clear()
+            self.combo_quant_type.addItems(["INT8", "FP16", "Dynamic"])
 
 if __name__ == "__main__":
     import sys
