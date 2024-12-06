@@ -4,13 +4,123 @@ from PyQt5.QtCore import Qt
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 import numpy as np
+import seaborn as sns
+import matplotlib.pyplot as plt
+import matplotlib
+
+# 设置matplotlib支持中文显示
+matplotlib.rcParams['font.sans-serif'] = ['SimHei']  # 设置默认字体为黑体
+matplotlib.rcParams['axes.unicode_minus'] = False  # 解决保存图像时负号'-'显示为方块的问题
 
 class ExportWidget(QtWidgets.QWidget):
     def __init__(self):
         super().__init__()
         self.setupUi()
-        self.train_metrics = None  # 存储训练指标
+        self.train_metrics = None
+        self.setup_charts()
         
+    def setup_charts(self):
+        """设置右侧图表"""
+        self.charts_layout = QtWidgets.QVBoxLayout(self.right_container)
+        
+        # 创建混淆矩阵图
+        self.confusion_fig = Figure(figsize=(6, 5))
+        self.confusion_canvas = FigureCanvas(self.confusion_fig)
+        self.confusion_ax = self.confusion_fig.add_subplot(111)
+        self.confusion_ax.set_title('混淆矩阵', fontproperties='SimHei')
+        self.charts_layout.addWidget(self.confusion_canvas)
+        
+        # 创建推理速度分析图
+        self.speed_fig = Figure(figsize=(6, 5))
+        self.speed_canvas = FigureCanvas(self.speed_fig)
+        self.speed_ax = self.speed_fig.add_subplot(111)
+        self.speed_ax.set_title('推理速度分析', fontproperties='SimHei')
+        self.charts_layout.addWidget(self.speed_canvas)
+        
+        # 添加示例数据
+        self.show_example_charts()
+        
+    def show_example_charts(self):
+        """显示示例图表数据"""
+        # 示例混淆矩阵
+        confusion_matrix = np.array([
+            [10, 2, 1],
+            [1, 12, 2],
+            [1, 0, 11]
+        ])
+        class_names = ['类别1', '类别2', '类别3']
+        self.update_confusion_matrix(confusion_matrix, class_names)
+        
+        # 示例速度分析数据
+        speed_data = {
+            'batch_sizes': [1, 2, 4, 8],
+            'cpu_times': [10.5, 15.2, 22.1, 35.4],
+            'gpu_times': [2.1, 3.2, 4.5, 7.8]
+        }
+        self.update_speed_analysis(speed_data)
+        
+    def update_confusion_matrix(self, confusion_matrix, class_names):
+        """更新混淆矩阵图"""
+        self.confusion_ax.clear()
+        sns.heatmap(confusion_matrix, 
+                   annot=True, 
+                   fmt='d',
+                   cmap='Blues',
+                   xticklabels=class_names,
+                   yticklabels=class_names,
+                   ax=self.confusion_ax)
+        self.confusion_ax.set_xlabel('预测类别', fontproperties='SimHei')
+        self.confusion_ax.set_ylabel('真实类别', fontproperties='SimHei')
+        self.confusion_ax.set_title('混淆矩阵', fontproperties='SimHei')
+        self.confusion_fig.tight_layout()
+        self.confusion_canvas.draw()
+        
+    def update_speed_analysis(self, speed_data):
+        """更新推理速度分析图"""
+        self.speed_ax.clear()
+        
+        batch_sizes = speed_data['batch_sizes']
+        cpu_times = speed_data['cpu_times']
+        gpu_times = speed_data['gpu_times']
+        
+        x = range(len(batch_sizes))
+        width = 0.35
+        
+        self.speed_ax.bar([i - width/2 for i in x], cpu_times, width, label='CPU')
+        self.speed_ax.bar([i + width/2 for i in x], gpu_times, width, label='GPU')
+        
+        self.speed_ax.set_xticks(x)
+        self.speed_ax.set_xticklabels(batch_sizes)
+        self.speed_ax.set_xlabel('Batch Size', fontproperties='SimHei')
+        self.speed_ax.set_ylabel('推理时间 (ms)', fontproperties='SimHei')
+        self.speed_ax.set_title('推理速度分析', fontproperties='SimHei')
+        self.speed_ax.legend(prop={'family': 'SimHei'})
+        
+        # 添加数值标签
+        for i, v in enumerate(cpu_times):
+            self.speed_ax.text(i - width/2, v, f'{v:.1f}', ha='center', va='bottom')
+        for i, v in enumerate(gpu_times):
+            self.speed_ax.text(i + width/2, v, f'{v:.1f}', ha='center', va='bottom')
+            
+        self.speed_fig.tight_layout()
+        self.speed_canvas.draw()
+
+    def set_train_results(self, results):
+        """设置训练结果并更新所有图表"""
+        self.train_metrics = results.get('metrics')
+        self.update_metrics(self.train_metrics)
+        
+        # 更新混淆矩阵
+        if 'confusion_matrix' in results and 'class_names' in results:
+            self.update_confusion_matrix(
+                results['confusion_matrix'],
+                results['class_names']
+            )
+            
+        # 更新速度分析
+        if 'speed_analysis' in results:
+            self.update_speed_analysis(results['speed_analysis'])
+
     def set_train_metrics(self, metrics):
         """
         设置训练阶段获得的性能指标
@@ -31,7 +141,7 @@ class ExportWidget(QtWidgets.QWidget):
                 metrics_dict = self.train_metrics
             
             if metrics_dict is None:
-                # 如果没有提供指标，清空所有值
+                # 如果���有提供指标，清空所有值
                 for row in range(3):
                     self.metrics_table.setItem(row, 1, QtWidgets.QTableWidgetItem(""))
                     self.metrics_table.setItem(row, 3, QtWidgets.QTableWidgetItem(""))
@@ -62,6 +172,12 @@ class ExportWidget(QtWidgets.QWidget):
         self.setObjectName("ExportWidget")
         self.resize(1200, 800)
 
+        # 创建主布局为水平布局
+        self.main_layout = QtWidgets.QHBoxLayout(self)
+        self.main_layout.setContentsMargins(0, 0, 0, 0)
+        self.main_layout.setSpacing(0)
+
+        # 创建左侧容器
         self.left_container = QtWidgets.QWidget()
         left_layout = QtWidgets.QVBoxLayout(self.left_container)
 
@@ -227,31 +343,17 @@ class ExportWidget(QtWidgets.QWidget):
         left_layout.addWidget(self.btnConfirm)
         left_layout.addStretch()
 
+        # 创建右侧容器
         self.right_container = QtWidgets.QWidget()
-        self.charts_layout = QtWidgets.QVBoxLayout(self.right_container)
-
-        self.train_fig = Figure(figsize=(4, 3), dpi=100)
-        ax1 = self.train_fig.add_subplot(111)
-        x = np.linspace(0, 10, 100)
-        y = np.sin(x)
-        ax1.plot(x, y)
-        self.train_canvas = FigureCanvas(self.train_fig)
-        self.charts_layout.addWidget(self.train_canvas)
-
-        self.valid_fig = Figure(figsize=(4, 3), dpi=100)
-        ax2 = self.valid_fig.add_subplot(111)
-        y = np.cos(x)
-        ax2.plot(x, y)
-        self.valid_canvas = FigureCanvas(self.valid_fig)
-        self.charts_layout.addWidget(self.valid_canvas)
-
-        self.splitter = QtWidgets.QSplitter(Qt.Horizontal)
-        self.splitter.addWidget(self.left_container)
-        self.splitter.addWidget(self.right_container)
-        self.splitter.setSizes([250, 1000])
-
-        self.main_layout = QtWidgets.QVBoxLayout(self)
-        self.main_layout.addWidget(self.splitter)
+        self.right_container.setMinimumWidth(600)  # 设置最小宽度
+        
+        # 将左右容器添加到主布局
+        self.main_layout.addWidget(self.left_container)
+        self.main_layout.addWidget(self.right_container)
+        
+        # 设置左右容器的宽度比例
+        self.main_layout.setStretch(0, 4)  # 左侧容器
+        self.main_layout.setStretch(1, 6)  # 右侧容器
 
     def browse_export_path(self):
         options = QtWidgets.QFileDialog.Options()
