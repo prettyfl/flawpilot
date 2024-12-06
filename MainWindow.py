@@ -90,6 +90,9 @@ class MainWindow(QMainWindow):
         # 连接数据集导入完成信号
         self.dataset_import_dialog.dataset_imported.connect(self.on_dataset_imported)
 
+        # 连接训练完成信号
+        self.train_view.training_completed.connect(self.on_training_completed)
+
     def create_toolbar_buttons(self):
         self.project_button = QToolButton()
         self.project_button.setText("项目")
@@ -208,6 +211,19 @@ class MainWindow(QMainWindow):
             
         except Exception as e:
             QMessageBox.critical(self, "错误", f"设置训练数据集时发生错误：{str(e)}")
+
+    def on_training_completed(self, train_results):
+        """
+        处理训练完成后的操作
+        Args:
+            train_results: 训练结果，包含性能指标
+        """
+        try:
+            # 更新导出界面的性能指标
+            self.export_view.set_train_metrics(train_results)
+            
+        except Exception as e:
+            QMessageBox.critical(self, "错误", f"更新性能指标时发生错误：{str(e)}")
 
 if __name__ == "__main__":
     import os

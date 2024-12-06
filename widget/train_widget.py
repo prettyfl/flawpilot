@@ -83,6 +83,8 @@ class SSHLoginDialog(QDialog):
         return ssh_cmd, password
     
 class TrainWidget(QtWidgets.QWidget):
+    training_completed = QtCore.Signal(dict)  # 添加训练完成信号
+    
     def __init__(self):
         super().__init__()
         self.ssh_credentials_manager = SSHCredentialsManager()
@@ -1285,6 +1287,27 @@ class TrainWidget(QtWidgets.QWidget):
         )
         if file_path:
             self.pretrained_path.setText(file_path)
+
+    def on_training_complete(self, results):
+        """
+        训练完成后发送信号
+        """
+        try:
+            # 计算或获取性能指标
+            metrics = {
+                'accuracy': results.get('accuracy', 0),
+                'precision': results.get('precision', 0),
+                'recall': results.get('recall', 0),
+                'f1_score': results.get('f1_score', 0),
+                'miss_rate': results.get('miss_rate', 0),
+                'false_alarm_rate': results.get('false_alarm_rate', 0)
+            }
+            
+            # 发送训练完成信号
+            self.training_completed.emit(metrics)
+            
+        except Exception as e:
+            print(f"处理训练结果时发生错误: {str(e)}")
 
 if __name__ == "__main__":
     import sys

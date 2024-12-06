@@ -9,6 +9,54 @@ class ExportWidget(QtWidgets.QWidget):
     def __init__(self):
         super().__init__()
         self.setupUi()
+        self.train_metrics = None  # 存储训练指标
+        
+    def set_train_metrics(self, metrics):
+        """
+        设置训练阶段获得的性能指标
+        Args:
+            metrics: 训练阶段的性能指标字典
+        """
+        self.train_metrics = metrics
+        self.update_metrics(self.train_metrics)
+        
+    def update_metrics(self, metrics_dict=None):
+        """
+        更新性能指标表格的值
+        Args:
+            metrics_dict: 包含性能指标的字典
+        """
+        try:
+            if metrics_dict is None:
+                metrics_dict = self.train_metrics
+            
+            if metrics_dict is None:
+                # 如果没有提供指标，清空所有值
+                for row in range(3):
+                    self.metrics_table.setItem(row, 1, QtWidgets.QTableWidgetItem(""))
+                    self.metrics_table.setItem(row, 3, QtWidgets.QTableWidgetItem(""))
+                return
+
+            # 更新指标值
+            metrics_mapping = {
+                (0, 1): ('accuracy', '准确率'),
+                (1, 1): ('precision', '精确率'),
+                (2, 1): ('recall', '召回率'),
+                (0, 3): ('f1_score', 'F1分数'),
+                (1, 3): ('miss_rate', '漏检率'),
+                (2, 3): ('false_alarm_rate', '错检率')
+            }
+
+            for (row, col), (key, name) in metrics_mapping.items():
+                if key in metrics_dict:
+                    value = metrics_dict[key]
+                    formatted_value = f"{value:.2%}" if isinstance(value, float) else str(value)
+                    item = QtWidgets.QTableWidgetItem(formatted_value)
+                    item.setTextAlignment(Qt.AlignCenter)
+                    self.metrics_table.setItem(row, col, item)
+                    
+        except Exception as e:
+            self.log_text.append(f"更新性能指标失败: {str(e)}")
 
     def setupUi(self):
         self.setObjectName("ExportWidget")
