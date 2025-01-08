@@ -77,14 +77,37 @@ class ModelInfoWidget(QtWidgets.QGroupBox):
                                     {'preprocess': float, 'inference': float,
                                      'loss': float, 'postprocess': float}
         """
-        performance_info = (
-            f"推理性能（每张图片平均）：\n"
-            f"预处理：{performance_stats['preprocess']:.1f}ms\n"
-            f"推理：{performance_stats['inference']:.1f}ms\n"
-            f"损失计算：{performance_stats['loss']:.1f}ms\n"
-            f"后处理：{performance_stats['postprocess']:.1f}ms"
-        )
-        self.performance_info_label.setText(performance_info)
+        try:
+            # 使用 get 方法获取性能统计数据，提供默认值
+            preprocess_time = performance_stats.get('preprocess', 0.0)
+            inference_time = performance_stats.get('inference', 0.0)
+            postprocess_time = performance_stats.get('postprocess', 0.0)
+            fps = performance_stats.get('fps', 0.0)
+            
+            performance_text = (
+                f"预处理：{preprocess_time:.1f}ms\n"
+                f"推理：{inference_time:.1f}ms\n"
+                f"后处理：{postprocess_time:.1f}ms\n"
+                f"FPS：{fps:.1f}\n"
+            )
+            
+            # 更新性能信息显示
+            self.performance_info_label.setText(performance_text)
+            
+            # 打印调试信息
+            print("Performance stats:", performance_stats)
+            print("Updated performance text:", performance_text)
+            
+        except Exception as e:
+            print(f"Error updating performance info: {str(e)}")
+            # 发生错误时显示默认值
+            default_text = (
+                "预处理：0.0ms\n"
+                "推理：0.0ms\n"
+                "后处理：0.0ms\n"
+                "FPS：0.0\n"
+            )
+            self.performance_info_label.setText(default_text)
 
     def update_metrics(self, metrics):
         """更新评估指标
@@ -92,9 +115,49 @@ class ModelInfoWidget(QtWidgets.QGroupBox):
             metrics (dict): 包含评估指标的字典
                           {'mAP50': float, 'mAP50-95': float, 'inference_time': float}
         """
-        self.metrics_table.setItem(0, 1, QtWidgets.QTableWidgetItem(f"{metrics['mAP50']:.3f}"))
-        self.metrics_table.setItem(1, 1, QtWidgets.QTableWidgetItem(f"{metrics['mAP50-95']:.3f}"))
-        self.metrics_table.setItem(2, 1, QtWidgets.QTableWidgetItem(f"{metrics['inference_time']:.1f}ms"))
+        try:
+            # 打印接收到的指标，用于调试
+            print("Received metrics:", metrics)
+            
+            # 获取指标，使用get方法设置默认值，避免KeyError
+            map50 = metrics.get('metrics/mAP50(B)', 0.0)  # YOLOv8的新键名
+            if map50 == 0.0:  # 如果找不到新键名，尝试旧键名
+                map50 = metrics.get('mAP50', 0.0)
+                
+            map50_95 = metrics.get('metrics/mAP50-95(B)', 0.0)
+            if map50_95 == 0.0:
+                map50_95 = metrics.get('mAP50-95', 0.0)
+                
+            precision = metrics.get('metrics/precision(B)', 0.0)
+            if precision == 0.0:
+                precision = metrics.get('precision', 0.0)
+                
+            recall = metrics.get('metrics/recall(B)', 0.0)
+            if recall == 0.0:
+                recall = metrics.get('recall', 0.0)
+                
+            # 更新表格内容
+            self.metrics_table.setItem(0, 1, QtWidgets.QTableWidgetItem(f"{map50:.3f}"))
+            self.metrics_table.setItem(1, 1, QtWidgets.QTableWidgetItem(f"{map50_95:.3f}"))
+            self.metrics_table.setItem(2, 1, QtWidgets.QTableWidgetItem(f"{precision:.3f}"))
+            self.metrics_table.setItem(3, 1, QtWidgets.QTableWidgetItem(f"{recall:.3f}"))
+            
+            # 如果有速度相关指标
+            if 'speed' in metrics:
+                speed = metrics['speed']
+                self.metrics_table.setItem(4, 1, QtWidgets.QTableWidgetItem(f"{speed:.1f} ms"))
+                
+            # 如果有FPS相关指标
+            fps = metrics.get('fps', 0.0)
+            if fps > 0:
+                self.metrics_table.setItem(5, 1, QtWidgets.QTableWidgetItem(f"{fps:.1f}"))
+                
+        except Exception as e:
+            print(f"Error updating metrics: {str(e)}")
+            # 在出错时设置默认值
+            default_metrics = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+            for i, value in enumerate(default_metrics):
+                self.metrics_table.setItem(i, 1, QtWidgets.QTableWidgetItem(f"{value:.3f}"))
 
     def update_class_metrics(self, class_metrics):
         """更新每个类别的详细指标

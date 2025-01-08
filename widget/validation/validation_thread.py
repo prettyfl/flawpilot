@@ -19,9 +19,26 @@ class ValidationThread(QThread):
         self.dataset_info = dataset_info
         self._is_running = True
         
+        # 添加 dataset_yaml 的初始化
+        self.dataset_yaml = os.path.join(self.dataset_info['processed_path'], 'data.yaml')
+        if not os.path.exists(self.dataset_yaml):
+            # 如果在根目录找不到，尝试在其他可能的位置查找
+            alternate_paths = [
+                os.path.join(self.dataset_info['processed_path'], 'datasets', 'data.yaml'),
+                os.path.join(os.path.dirname(self.dataset_info['processed_path']), 'data.yaml')
+            ]
+            for path in alternate_paths:
+                if os.path.exists(path):
+                    self.dataset_yaml = path
+                    break
+    
     def run(self):
         """验证线程的主运行方法"""
         try:
+            # 检查 dataset_yaml 是否存在
+            if not hasattr(self, 'dataset_yaml') or not os.path.exists(self.dataset_yaml):
+                raise FileNotFoundError(f"找不到数据集配置文件 data.yaml。请确保文件存在于数据集目录中。")
+
             # 加载模型
             model = YOLO(self.config['weights_path'])
             
@@ -36,20 +53,45 @@ class ValidationThread(QThread):
                 plots=True,  # 确保生成评估图表
                 save_json=False,
                 save_hybrid=False,
-                save_conf=True
+                save_conf=True,
+                project='runs/val',  # 指定保存目录
+                name='exp'  # 实验名称
             )
             
+            print(f"Using dataset config: {self.dataset_yaml}")
+            
             # 运行验证
-            metrics = model.val(**val_args)
+            results = model.val(**val_args)
             
-            # 结果目录就是模型自动生成的 'runs/val' 目录
-            self.results_dir = model.validator.save_dir
+            # 获取结果目录 - 使用新的方式
+            self.results_dir = str(results.save_dir) if hasattr(results, 'save_dir') else 'runs/val/exp'
             
+            # 处理验证结果
+            metrics = {}
+            if hasattr(results, 'results_dict'):
+                metrics = results.results_dict
+            elif isinstance(results, dict):
+                metrics = results
+            
+            # 打印完整的指标信息，用于调试
+            print("Validation metrics:", metrics)
+            
+            # 确保包含所需的指标
+            if not any(key in metrics for key in ['mAP50', 'metrics/mAP50(B)']):
+                print("Warning: mAP50 metrics not found in results")
+                # 尝试从其他属性获取指标
+                if hasattr(results, 'box'):
+                    metrics.update(results.box.metrics.results_dict)
+                
             # 发送结果信号
             self.result_ready.emit(metrics)
             
         except Exception as e:
-            self.error_occurred.emit(str(e))
+            error_msg = f"验证过程出错: {str(e)}"
+            print(error_msg)
+            import traceback
+            traceback.print_exc()
+            self.error_occurred.emit(error_msg)
     
     def _init_model(self):
         """初始化模型"""
