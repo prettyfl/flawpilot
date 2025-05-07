@@ -5,6 +5,9 @@ from PyQt5.QtWidgets import *
 from PyQt5.QtWidgets import QMenu
 from PyQt5.QtGui import QIcon
 from PyQt5.QtCore import Qt, QObject
+import matplotlib
+import matplotlib.font_manager as fm
+import os
 
 from widget.project_widget import ProjectWidget
 from widget.TukuWidget import TukuWidget
@@ -23,6 +26,24 @@ from qdarkstyle import load_stylesheet_pyqt5
 #from qt_material import apply_stylesheet
 
 RESOURCE_DIR = "./resource/"
+
+# Windows系统字体目录
+font_dir = 'C:/Windows/Fonts'
+font_files = fm.findSystemFonts(fontpaths=[font_dir])
+
+# 添加每一个字体
+for font_file in font_files:
+    try:
+        fm.fontManager.addfont(font_file)
+        if 'simhei.ttf' in font_file.lower():
+            print(f"找到并添加了SimHei字体: {font_file}")
+    except:
+        print(f"无法添加字体: {font_file}")
+
+# 直接设置字体
+matplotlib.rcParams['font.sans-serif'] = ['SimHei', 'Arial Unicode MS', 'DejaVu Sans', 'Bitstream Vera Sans']
+matplotlib.rcParams['axes.unicode_minus'] = False
+print("字体设置已更新")
 
 class MainWindow(QMainWindow):
     def __init__(self):
