@@ -205,45 +205,11 @@ class NewProjectWidget(QWidget):
             # 保存项目配置
             config_file = os.path.join(project_path, 'configs', 'project_config.json')
             project_config = {
-                'project': {
-                    'name': self.project_name_input.text(),
-                    'description': self.project_desc_input.toPlainText(),
-                    'type': self.selected_method,
-                    'created_at': datetime.datetime.now().isoformat(),
-                    'last_modified': datetime.datetime.now().isoformat(),
-                    'version': '1.0.0',
-                    'save_image_paths': self.save_paths_checkbox.isChecked()
-                },
-                'paths': {
-                    'project_root': project_path,
-                    'data': {
-                        'raw': os.path.join(project_path, 'data', 'raw'),
-                        'processed': os.path.join(project_path, 'data', 'processed'),
-                        'labels': os.path.join(project_path, 'data', 'labels')
-                    },
-                    'models': {
-                        'checkpoints': os.path.join(project_path, 'models', 'checkpoints'),
-                        'exported': os.path.join(project_path, 'models', 'exported')
-                    },
-                    'outputs': {
-                        'visualizations': os.path.join(project_path, 'outputs', 'visualizations'),
-                        'predictions': os.path.join(project_path, 'outputs', 'predictions')
-                    }
-                },
-                'settings': {
-                    'task_type': self.selected_method,
-                    'model_config': {
-                        'backbone': None,
-                        'pretrained': True,
-                        'num_classes': None
-                    },
-                    'training_config': {
-                        'batch_size': 32,
-                        'num_epochs': 100,
-                        'learning_rate': 0.001,
-                        'optimizer': 'adam'
-                    }
-                }
+                'name': self.project_name_input.text(),
+                'description': self.project_desc_input.toPlainText(),
+                'type': self.selected_method,
+                'created_at': datetime.datetime.now().isoformat(),
+                'save_image_paths': self.save_paths_checkbox.isChecked()
             }
             
             with open(config_file, 'w', encoding='utf-8') as f:
